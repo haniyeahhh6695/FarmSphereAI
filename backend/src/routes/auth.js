@@ -28,6 +28,103 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
+// ── Supabase anon client (for authenticating demo user with password) ──────
+const supabaseAnon = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+);
+
+// ── Development Demo Auth Helper ──────────────────────────────────────────
+const DEMO_FARMER_EMAIL = process.env.DEMO_FARMER_EMAIL || 'demo-farmer@farmsphere.dev';
+
+function isDemoAuthEligible(phone) {
+  return (
+    process.env.NODE_ENV === 'development' &&
+    process.env.DEMO_AUTH_ENABLED === 'true' &&
+    typeof phone === 'string' &&
+    phone.trim() === (process.env.DEMO_PHONE || '+919876543210')
+  );
+}
+
+async function getDemoFarmerSession() {
+  const demoPhone = (process.env.DEMO_PHONE || '+919876543210').trim();
+  const demoPassword = process.env.DEMO_FARMER_PASSWORD || 'FarmSphereDemo2026!';
+
+  // 1. Check if user already exists by email or phone
+  const { data: usersList, error: listError } = await supabase.auth.admin.listUsers();
+  if (listError) {
+    throw new Error(`Failed to inspect auth users for demo session: ${listError.message}`);
+  }
+
+  let authUser = usersList?.users?.find(
+    (u) => u.email === DEMO_FARMER_EMAIL || u.phone === demoPhone
+  );
+
+  if (!authUser) {
+    const { data: newUser, error: createError } = await supabase.auth.admin.createUser({
+      email: DEMO_FARMER_EMAIL,
+      phone: demoPhone,
+      password: demoPassword,
+      email_confirm: true,
+      phone_confirm: true,
+      user_metadata: { is_demo: true, full_name: 'Demo Farmer', role: 'farmer' },
+    });
+
+    if (createError) {
+      throw new Error(`Failed to create demo user: ${createError.message}`);
+    }
+    authUser = newUser.user;
+  }
+
+  // 2. Ensure database records exist for demo user (do not swallow sync errors)
+  await upsertUserRow({
+    id: authUser.id,
+    phone: demoPhone,
+    email: DEMO_FARMER_EMAIL,
+    role: 'farmer',
+    language: 'en',
+  });
+  await createProfileShell(authUser.id, 'farmer');
+  const { error: profileUpdateError } = await supabase
+    .from('farmer_profiles')
+    .update({ name: 'Demo Farmer', district: 'Pune', state: 'Maharashtra' })
+    .eq('user_id', authUser.id);
+
+  if (profileUpdateError) {
+    throw new Error(`Failed to initialize demo farmer profile: ${profileUpdateError.message}`);
+  }
+
+  // 3. Authenticate with separate anon client using password credentials
+  const { data: authData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
+    email: DEMO_FARMER_EMAIL,
+    password: demoPassword,
+  });
+
+  if (signInError || !authData?.session) {
+    throw new Error(`Failed to authenticate demo user: ${signInError?.message || 'No session'}`);
+  }
+
+  // 4. Verify and retrieve the synchronized public.users record
+  const { data: dbUserRow, error: dbFetchError } = await supabase
+    .from('users')
+    .select('id, role, language, phone, email')
+    .eq('id', authUser.id)
+    .single();
+
+  if (dbFetchError || !dbUserRow) {
+    throw new Error(
+      `Demo farmer public user record verification failed: ${dbFetchError?.message || 'Record not found'}`
+    );
+  }
+
+  return {
+    session: authData.session,
+    user: dbUserRow,
+    is_new_user: false,
+  };
+}
+
+
 // ── Validation helpers ────────────────────────────────────────────────────
 
 const VALID_ROLES     = ['farmer', 'consultant'];
@@ -61,13 +158,64 @@ function extractToken(req) {
 
 // ── Helper: upsert the public users row after Supabase Auth creates the account
 async function upsertUserRow({ id, phone, email, role, language }) {
+  if (!id) throw new Error('Cannot upsert user record without id');
+
+  const normalizedPhone = phone ? phone.trim() : null;
+  const normalizedEmail = email ? email.trim().toLowerCase() : null;
+
+  // 1. Verify phone uniqueness conflict safely (never overwrite/reassign another user's record)
+  if (normalizedPhone) {
+    const { data: existingByPhone, error: phoneErr } = await supabase
+      .from('users')
+      .select('id, phone')
+      .eq('phone', normalizedPhone)
+      .maybeSingle();
+
+    if (phoneErr) {
+      throw new Error(`Database error verifying phone uniqueness: ${phoneErr.message}`);
+    }
+
+    if (existingByPhone && existingByPhone.id !== id) {
+      throw new Error(
+        `Phone uniqueness conflict: phone ${normalizedPhone} is already registered under existing user ID ${existingByPhone.id}. Manual verification required before reassignment.`
+      );
+    }
+  }
+
+  // 2. Verify email uniqueness conflict safely (never overwrite/reassign another user's record)
+  if (normalizedEmail) {
+    const { data: existingByEmail, error: emailErr } = await supabase
+      .from('users')
+      .select('id, email')
+      .eq('email', normalizedEmail)
+      .maybeSingle();
+
+    if (emailErr) {
+      throw new Error(`Database error verifying email uniqueness: ${emailErr.message}`);
+    }
+
+    if (existingByEmail && existingByEmail.id !== id) {
+      throw new Error(
+        `Email uniqueness conflict: email ${normalizedEmail} is already registered under existing user ID ${existingByEmail.id}. Manual verification required before reassignment.`
+      );
+    }
+  }
+
+  // 3. Upsert record with matching auth.users.id
   const { error } = await supabase
     .from('users')
     .upsert(
-      { id, phone: phone || null, email: email || null, role, language },
+      {
+        id,
+        phone: normalizedPhone,
+        email: normalizedEmail,
+        role,
+        language: language || 'en',
+      },
       { onConflict: 'id' }
     );
-  if (error) throw new Error(`Failed to create user record: ${error.message}`);
+
+  if (error) throw new Error(`Failed to create or update user record: ${error.message}`);
 }
 
 // ── Helper: record DPDP consent
@@ -116,8 +264,19 @@ router.post('/send-otp', async (req, res) => {
       });
     }
 
+    const trimmedPhone = phone.trim();
+
+    // ── Development Demo Auth Branch ──
+    if (isDemoAuthEligible(trimmedPhone)) {
+      return res.json({
+        message: 'Demo OTP sent successfully.',
+        phone: trimmedPhone,
+        demo_mode: true,
+      });
+    }
+
     const { error } = await supabase.auth.signInWithOtp({
-      phone: phone.trim(),
+      phone: trimmedPhone,
     });
 
     if (error) {
@@ -130,7 +289,7 @@ router.post('/send-otp', async (req, res) => {
 
     return res.json({
       message: 'OTP sent successfully. Valid for 10 minutes.',
-      phone: phone.trim(),
+      phone: trimmedPhone,
     });
   } catch (err) {
     console.error('[AUTH] send-otp error:', err.message);
@@ -175,17 +334,36 @@ router.post('/verify-otp', async (req, res) => {
       });
     }
 
+    const trimmedPhone = phone.trim();
+    const trimmedToken = token.trim();
+
+    // ── Development Demo Auth Branch ──
+    if (isDemoAuthEligible(trimmedPhone)) {
+      const expectedOtp = process.env.DEMO_OTP || '123456';
+      if (trimmedToken !== expectedOtp) {
+        return res.status(401).json({ error: 'Invalid or expired OTP. Please request a new one.' });
+      }
+
+      const demoResult = await getDemoFarmerSession();
+      return res.json(demoResult);
+    }
+
     // ── Verify OTP with Supabase ──
     const { data, error } = await supabase.auth.verifyOtp({
-      phone: phone.trim(),
-      token: token.trim(),
+      phone: trimmedPhone,
+      token: trimmedToken,
       type:  'sms',
     });
+
 
     if (error) {
       if (error.message?.toLowerCase().includes('expired') ||
           error.message?.toLowerCase().includes('invalid')) {
         return res.status(401).json({ error: 'Invalid or expired OTP. Please request a new one.' });
+      }
+      if (error.message?.includes('Authentication synchronization conflict') ||
+          error.message?.toLowerCase().includes('unique_violation')) {
+        return res.status(409).json({ error: error.message });
       }
       throw error;
     }
@@ -193,14 +371,14 @@ router.post('/verify-otp', async (req, res) => {
     const authUser = data.user;
     const session  = data.session;
 
-    // ── Check if this is a brand-new user ──
-    const { data: existingUser } = await supabase
-      .from('users')
-      .select('id, role, language')
-      .eq('id', authUser.id)
-      .single();
+    // ── Check if this is a brand-new user (no consent record yet) ──
+    const { data: existingConsent } = await supabase
+      .from('consent_records')
+      .select('id')
+      .eq('user_id', authUser.id)
+      .maybeSingle();
 
-    const isNewUser = !existingUser;
+    const isNewUser = !existingConsent;
 
     if (isNewUser) {
       // Require explicit consent for new accounts (DPDP Act)
@@ -213,7 +391,7 @@ router.post('/verify-otp', async (req, res) => {
         });
       }
 
-      // Create the users row, consent record, and profile shell atomically
+      // Create/verify the users row, consent record, and profile shell atomically
       await upsertUserRow({ id: authUser.id, phone: phone.trim(), role, language });
       await recordConsent(authUser.id);
       await createProfileShell(authUser.id, role);
@@ -299,6 +477,10 @@ router.post('/register', async (req, res) => {
       if (error.message?.toLowerCase().includes('already registered') ||
           error.message?.toLowerCase().includes('already exists')) {
         return res.status(409).json({ error: 'An account with this email already exists.' });
+      }
+      if (error.message?.includes('Authentication synchronization conflict') ||
+          error.message?.toLowerCase().includes('unique_violation')) {
+        return res.status(409).json({ error: error.message });
       }
       throw error;
     }

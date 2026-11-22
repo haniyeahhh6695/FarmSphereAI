@@ -7,6 +7,9 @@
   "scripts": {
     "start": "node src/app.js",
     "dev": "nodemon src/app.js",
+    "test": "node tests/weather-mandi.test.js && node tests/ai.test.js",
+    "test:weather": "node tests/weather-mandi.test.js",
+    "test:ai": "node tests/ai.test.js",
     "lint": "eslint src/**/*.js"
   },
   "dependencies": {

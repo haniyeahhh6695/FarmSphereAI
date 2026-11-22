@@ -27,6 +27,7 @@ const newsRoutes = require("./routes/news");
 const schemesRoutes = require("./routes/schemes");
 const calendarRoutes = require("./routes/calendar");
 const notificationsRoutes = require("./routes/notifications");
+const communityRoutes = require("./routes/community");
 
 // ── Middleware ─────────────────────────────────────────────────────────────
 const { verifyAuth } = require("./middleware/auth");
@@ -101,6 +102,7 @@ app.use("/api/messages", verifyAuth, messagesRoutes);
 app.use("/api/market", marketRoutes); // cached data, public ok
 app.use("/api/calendar", verifyAuth, calendarRoutes);
 app.use("/api/notifications", verifyAuth, notificationsRoutes);
+app.use("/api/community", verifyAuth, communityRoutes);
 
 // ── 404 handler ───────────────────────────────────────────────────────────
 app.use((_req, res) => {

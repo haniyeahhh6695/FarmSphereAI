@@ -378,6 +378,140 @@ CREATE INDEX idx_alerts_active ON district_alerts(is_active, expires_at) WHERE i
 -- TRIGGERS
 -- ═══════════════════════════════════════
 
+-- Auto-create matching public.users record when a new Supabase Auth user is created.
+-- Ensures public.users.id strictly matches auth.users.id (auth.uid()).
+-- Fails Auth user creation clearly if a phone/email conflict prevents safe matching.
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER AS $$
+DECLARE
+  user_language TEXT;
+  conflicting_user_id UUID;
+BEGIN
+  -- Validate language if provided in user metadata, fallback to 'en'
+  user_language := COALESCE(NEW.raw_user_meta_data->>'language', 'en');
+  IF user_language NOT IN ('en', 'hi', 'kn', 'mr', 'te') THEN
+    user_language := 'en';
+  END IF;
+
+  -- 1. Check for phone number conflict with an existing public.users record
+  IF NEW.phone IS NOT NULL THEN
+    SELECT id INTO conflicting_user_id
+    FROM public.users
+    WHERE phone = NEW.phone AND id <> NEW.id
+    LIMIT 1;
+
+    IF conflicting_user_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Authentication synchronization conflict: phone number % is already linked to public user %. Cannot create new Auth user without manual resolution.',
+        NEW.phone, conflicting_user_id
+        USING ERRCODE = 'unique_violation';
+    END IF;
+  END IF;
+
+  -- 2. Check for email conflict with an existing public.users record
+  IF NEW.email IS NOT NULL THEN
+    SELECT id INTO conflicting_user_id
+    FROM public.users
+    WHERE LOWER(email) = LOWER(NEW.email) AND id <> NEW.id
+    LIMIT 1;
+
+    IF conflicting_user_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Authentication synchronization conflict: email address % is already linked to public user %. Cannot create new Auth user without manual resolution.',
+        NEW.email, conflicting_user_id
+        USING ERRCODE = 'unique_violation';
+    END IF;
+  END IF;
+
+  -- 3. Security check: Never trust raw_user_meta_data for elevated roles ('consultant', 'admin').
+  -- New users always default to 'farmer'. Privileged roles must be assigned through trusted backend operations.
+  INSERT INTO public.users (id, phone, email, role, language)
+  VALUES (
+    NEW.id,
+    NEW.phone,
+    NEW.email,
+    'farmer',
+    user_language
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    phone = COALESCE(EXCLUDED.phone, public.users.phone),
+    email = COALESCE(EXCLUDED.email, public.users.email);
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
+
+-- Trigger: execute after insert on auth.users
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
+-- ═══════════════════════════════════════
+-- BACKFILL: Existing Supabase Auth Users
+-- ═══════════════════════════════════════
+-- Safely backfills pre-existing auth.users into public.users when schema is applied.
+-- Uses auth.users.id directly for public.users.id.
+-- Reports any conflicting records requiring manual resolution.
+DO $$
+DECLARE
+  conflict_record RECORD;
+  backfilled_count INT := 0;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'auth' AND table_name = 'users'
+  ) THEN
+
+    -- 1. Identify and visibly report all auth.users with phone or email conflicts
+    FOR conflict_record IN
+      SELECT
+        au.id AS auth_user_id,
+        au.phone AS auth_phone,
+        au.email AS auth_email,
+        pu.id AS conflicting_public_user_id,
+        CASE
+          WHEN au.phone IS NOT NULL AND pu.phone = au.phone THEN 'phone ' || au.phone
+          WHEN au.email IS NOT NULL AND LOWER(pu.email) = LOWER(au.email) THEN 'email ' || au.email
+        END AS conflict_detail
+      FROM auth.users au
+      JOIN public.users pu ON (
+        (au.phone IS NOT NULL AND pu.phone = au.phone AND pu.id <> au.id) OR
+        (au.email IS NOT NULL AND LOWER(pu.email) = LOWER(au.email) AND pu.id <> au.id)
+      )
+      WHERE NOT EXISTS (SELECT 1 FROM public.users existing_exact WHERE existing_exact.id = au.id)
+    LOOP
+      RAISE WARNING 'BACKFILL CONFLICT: Auth user % cannot be synced because % is already linked to existing public user %. Manual resolution required.',
+        conflict_record.auth_user_id,
+        conflict_record.conflict_detail,
+        conflict_record.conflicting_public_user_id;
+    END LOOP;
+
+    -- 2. Backfill all un-synced auth.users that have no uniqueness conflicts
+    WITH inserted AS (
+      INSERT INTO public.users (id, phone, email, role, language)
+      SELECT
+        au.id,
+        au.phone,
+        au.email,
+        'farmer' AS role,
+        'en' AS language
+      FROM auth.users au
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.users pu WHERE pu.id = au.id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.users pu2
+        WHERE (au.phone IS NOT NULL AND pu2.phone = au.phone AND pu2.id <> au.id)
+           OR (au.email IS NOT NULL AND LOWER(pu2.email) = LOWER(au.email) AND pu2.id <> au.id)
+      )
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id
+    )
+    SELECT COUNT(*) INTO backfilled_count FROM inserted;
+
+    RAISE NOTICE 'Safe backfill complete: % existing auth user(s) synced to public.users.', backfilled_count;
+
+  END IF;
+END $$;
+
 -- Auto-update ai_conversations.updated_at
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$

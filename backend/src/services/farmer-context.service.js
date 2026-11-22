@@ -49,14 +49,75 @@ function getCurrentSeason() {
  * @returns {Promise<string>} context document string
  */
 async function buildContextDocument(userId) {
-  // TODO: fetch all context sources in parallel
-  // TODO: compose final document string
+  if (!userId) {
+    return `FARMER CONTEXT: Role=farmer, Language=English, Season=${getCurrentSeason()}`;
+  }
 
-  // Placeholder — returns minimal context until fully implemented
-  return `[SYSTEM CONTEXT — not shown to user]
-FarmerContextDocument is not yet fully implemented.
-Language: Respond in English.
-[END CONTEXT]`;
+  try {
+    const [userRes, farmerRes, cropPlansRes, healthRes, contextRes] = await Promise.all([
+      supabase.from('users').select('role, language').eq('id', userId).maybeSingle(),
+      supabase.from('farmer_profiles').select('name, district, state, land_size_acres, primary_crops, soil_type').eq('user_id', userId).maybeSingle(),
+      supabase.from('farmer_crop_plans').select('crop_type, sow_date, expected_harvest_date').eq('farmer_id', userId),
+      supabase.from('crop_health_scores').select('score, explanation, trend').eq('farmer_id', userId).order('computed_at', { ascending: false }).limit(1).maybeSingle(),
+      supabase.from('farmer_ai_context').select('recent_topics').eq('user_id', userId).maybeSingle()
+    ]);
+
+    const user = userRes?.data || {};
+    const farmer = farmerRes?.data || {};
+    const cropPlans = cropPlansRes?.data || [];
+    const health = healthRes?.data || null;
+    const aiContext = contextRes?.data || null;
+
+    const season = getCurrentSeason();
+    const langCode = user.language || 'en';
+    const langName = LANGUAGE_NAMES[langCode] || 'English';
+
+    let districtAlertStr = 'None';
+    if (farmer.district || farmer.state) {
+      const { data: alerts } = await supabase
+        .from('district_alerts')
+        .select('title, body, alert_type')
+        .eq('is_active', true)
+        .limit(2);
+      if (alerts && alerts.length > 0) {
+        districtAlertStr = alerts.map(a => `[${a.alert_type.toUpperCase()}] ${a.title}: ${a.body}`).join('; ');
+      }
+    }
+
+    const primaryCropsList = farmer.primary_crops && farmer.primary_crops.length > 0
+      ? farmer.primary_crops.join(', ')
+      : (cropPlans.map(c => c.crop_type).join(', ') || 'Not specified');
+
+    const lines = [
+      `FARMER CONTEXT:`,
+      `- Name: ${farmer.name || 'Farmer'}`,
+      `- Preferred Language: ${langName}`,
+      `- Location: ${farmer.district || 'Unknown District'}, ${farmer.state || 'India'}`,
+      `- Land Size: ${farmer.land_size_acres ? farmer.land_size_acres + ' acres' : 'Not specified'}`,
+      `- Soil Type: ${farmer.soil_type || 'Not specified'}`,
+      `- Primary Crops: ${primaryCropsList}`,
+      `- Current Season: ${season}`,
+    ];
+
+    if (health) {
+      lines.push(`- Crop Health Score: ${health.score}/100 (${health.trend || 'stable'}) - ${health.explanation || ''}`);
+    }
+
+    if (districtAlertStr !== 'None') {
+      lines.push(`- Active Regional Alerts: ${districtAlertStr}`);
+    }
+
+    if (aiContext?.recent_topics && Array.isArray(aiContext.recent_topics) && aiContext.recent_topics.length > 0) {
+      lines.push(`- Recent Topics Discussed: ${aiContext.recent_topics.join('; ')}`);
+    }
+
+    lines.push(`INSTRUCTION: Respond ONLY in ${langName}. Provide practical, clear agricultural advice tailored to this farmer's location, crops, and season.`);
+
+    return lines.join('\n');
+  } catch (err) {
+    console.error('[FARMER CONTEXT BUILD ERROR]', err.message);
+    return `FARMER CONTEXT: Role=farmer, Language=English, Season=${getCurrentSeason()}`;
+  }
 }
 
 /**
@@ -67,9 +128,26 @@ Language: Respond in English.
  * @param {string} newTopicSummary - 1-sentence summary of the conversation topic
  */
 async function updateTopicMemory(userId, newTopicSummary) {
-  // TODO: fetch existing recent_topics from farmer_ai_context
-  // TODO: prepend new topic, keep only last 3
-  // TODO: upsert into farmer_ai_context
-}
+  if (!userId || !newTopicSummary) return;
+  try {
+    const { data } = await supabase
+      .from('farmer_ai_context')
+      .select('recent_topics')
+      .eq('user_id', userId)
+      .maybeSingle();
 
+    let topics = data?.recent_topics;
+    if (!Array.isArray(topics)) topics = [];
+
+    topics = [newTopicSummary, ...topics.filter(t => t !== newTopicSummary)].slice(0, 3);
+
+    await supabase.from('farmer_ai_context').upsert({
+      user_id: userId,
+      recent_topics: topics,
+      last_updated: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error('[UPDATE TOPIC MEMORY ERROR]', err.message);
+  }
+}
 module.exports = { buildContextDocument, updateTopicMemory, getCurrentSeason };
