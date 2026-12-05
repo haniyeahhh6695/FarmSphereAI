@@ -95,4 +95,90 @@ async function invalidate(key) {
   }
 }
 
-module.exports = { get, set, invalidate };
+/**
+ * Find recent mandi records across cache entries for a given district, state, and commodity.
+ * Used as a fallback when daily live arrivals feed returns 0 records (e.g. weekend/mandi closure/roll-over).
+ */
+async function findRecentMandiRecords({ state, district, commodity } = {}) {
+  const normCommodity = commodity ? commodity.toLowerCase() : null;
+  const candidates = [];
+  const seen = new Set();
+
+  // 1. Search memory cache
+  for (const [key, entry] of memoryCache.entries()) {
+    if (!key.startsWith('mandi:')) continue;
+    const records = entry.data?.records || entry.data?.items || [];
+    if (!Array.isArray(records)) continue;
+
+    for (const r of records) {
+      if (state && r.state && r.state.toLowerCase() !== state.toLowerCase()) continue;
+      if (district && r.district && r.district.toLowerCase() !== district.toLowerCase()) continue;
+
+      if (!normCommodity) {
+        const uKey = `${r.market}-${r.commodity}-${r.variety}`;
+        if (!seen.has(uKey)) {
+          seen.add(uKey);
+          candidates.push(r);
+        }
+      } else {
+        const rComm = (r.commodity || r.crop || '').toLowerCase();
+        const cleanNormComm = normCommodity.split('(')[0].trim();
+        if (rComm.includes(cleanNormComm) || normCommodity.includes(rComm.split('(')[0].trim())) {
+          const uKey = `${r.market}-${r.variety}`;
+          if (!seen.has(uKey)) {
+            seen.add(uKey);
+            candidates.push(r);
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Search Supabase api_cache
+  if (supabase) {
+    try {
+      const statePart = state ? state.trim().toLowerCase().replace(/\s+/g, '_') : '%';
+      const districtPart = district ? district.trim().toLowerCase().replace(/\s+/g, '_') : '%';
+      const pattern = `mandi:${statePart}:${districtPart}%`;
+
+      const { data, error } = await supabase
+        .from('api_cache')
+        .select('key, data, fetched_at, expires_at')
+        .like('key', pattern)
+        .order('fetched_at', { ascending: false });
+
+      if (!error && Array.isArray(data)) {
+        for (const row of data) {
+          const records = row.data?.records || row.data?.items || [];
+          if (!Array.isArray(records) || records.length === 0) continue;
+
+          for (const r of records) {
+            if (!normCommodity) {
+              const uKey = `${r.market}-${r.commodity}-${r.variety}`;
+              if (!seen.has(uKey)) {
+                seen.add(uKey);
+                candidates.push(r);
+              }
+            } else {
+              const rComm = (r.commodity || r.crop || '').toLowerCase();
+              const cleanNormComm = normCommodity.split('(')[0].trim();
+              if (rComm.includes(cleanNormComm) || normCommodity.includes(rComm.split('(')[0].trim())) {
+                const uKey = `${r.market}-${r.variety}`;
+                if (!seen.has(uKey)) {
+                  seen.add(uKey);
+                  candidates.push(r);
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[CacheService] Error searching recent mandi records:', err.message);
+    }
+  }
+
+  return candidates;
+}
+
+module.exports = { get, set, invalidate, findRecentMandiRecords };

@@ -220,6 +220,22 @@ function getDistrictsForState(stateName) {
 }
 
 /**
+ * Find the Indian state that contains a given district.
+ */
+function findStateForDistrict(districtName) {
+  if (!districtName || typeof districtName !== 'string') return null;
+  const target = districtName.trim().toLowerCase();
+  for (const [st, districts] of Object.entries(STATE_DISTRICTS)) {
+    for (const d of districts) {
+      if (d.toLowerCase() === target) {
+        return st;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Standard Indian agricultural states
  */
 const INDIAN_STATES = [
@@ -324,6 +340,11 @@ async function getMandiPrices({ state, district, market, commodity, arrival_date
     throw error;
   }
 
+  // Auto-resolve state from district if not explicitly provided
+  if (district && !state) {
+    state = findStateForDistrict(district) || state;
+  }
+
   const parsedLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
   const parsedOffset = Math.max(Number(offset) || 0, 0);
 
@@ -340,9 +361,9 @@ async function getMandiPrices({ state, district, market, commodity, arrival_date
   ];
   const cacheKey = cacheKeyParts.join(':');
 
-  // Check cache
+  // Check cache — only return if it has actual records
   const cached = await cacheService.get(cacheKey);
-  if (cached) {
+  if (cached && Array.isArray(cached.records) && cached.records.length > 0) {
     return { ...cached, cached: true };
   }
 
@@ -371,14 +392,73 @@ async function getMandiPrices({ state, district, market, commodity, arrival_date
   const rawRecords = Array.isArray(data.records) ? data.records : [];
   const normalizedRecords = rawRecords.map(normalizeRecord);
 
-  const responsePayload = {
+  // If live feed returns records, cache and return
+  if (normalizedRecords.length > 0) {
+    const responsePayload = {
+      configured: true,
+      total: typeof data.total === 'number' ? data.total : (data.count || normalizedRecords.length),
+      count: normalizedRecords.length,
+      limit: parsedLimit,
+      offset: parsedOffset,
+      records: normalizedRecords,
+      items: normalizedRecords,
+      filters: {
+        state: state || null,
+        district: district || null,
+        market: market || null,
+        commodity: commodity || null,
+        arrival_date: arrival_date || null
+      },
+      source: 'data.gov.in / AGMARKNET',
+      resource_id: DATA_GOV_IN_RESOURCE_ID,
+      attribution: 'Data source: Open Government Data (OGD) Platform India / AGMARKNET (data.gov.in)',
+      fetched_at: new Date().toISOString(),
+      cached: false
+    };
+
+    // Cache for 2 hours
+    await cacheService.set(cacheKey, responsePayload, CACHE_TTL_MINUTES);
+    return responsePayload;
+  }
+
+  // Fallback: If 0 records returned by data.gov.in for today (e.g. weekend, APMC closure, roll-over),
+  // search cache entries for recent reported arrivals for this commodity and district.
+  const recentRecords = await cacheService.findRecentMandiRecords({ state, district, commodity });
+  if (recentRecords && recentRecords.length > 0) {
+    return {
+      configured: true,
+      total: recentRecords.length,
+      count: Math.min(recentRecords.length, parsedLimit),
+      limit: parsedLimit,
+      offset: parsedOffset,
+      records: recentRecords.slice(0, parsedLimit),
+      items: recentRecords.slice(0, parsedLimit),
+      filters: {
+        state: state || null,
+        district: district || null,
+        market: market || null,
+        commodity: commodity || null,
+        arrival_date: arrival_date || null
+      },
+      source: 'data.gov.in / AGMARKNET',
+      resource_id: DATA_GOV_IN_RESOURCE_ID,
+      attribution: 'Data source: Open Government Data (OGD) Platform India / AGMARKNET (data.gov.in)',
+      fetched_at: new Date().toISOString(),
+      cached: true,
+      isRecentArrivals: true,
+      note: 'Latest reported arrivals from AGMARKNET on record'
+    };
+  }
+
+  // No records available
+  return {
     configured: true,
-    total: typeof data.total === 'number' ? data.total : (data.count || normalizedRecords.length),
-    count: normalizedRecords.length,
+    total: 0,
+    count: 0,
     limit: parsedLimit,
     offset: parsedOffset,
-    records: normalizedRecords,
-    items: normalizedRecords, // Compatibility with existing frontend items state
+    records: [],
+    items: [],
     filters: {
       state: state || null,
       district: district || null,
@@ -386,17 +466,13 @@ async function getMandiPrices({ state, district, market, commodity, arrival_date
       commodity: commodity || null,
       arrival_date: arrival_date || null
     },
+    message: `No mandi arrivals were reported for ${commodity || 'this commodity'} in ${district || state || 'the selected region'} on AGMARKNET.`,
     source: 'data.gov.in / AGMARKNET',
     resource_id: DATA_GOV_IN_RESOURCE_ID,
     attribution: 'Data source: Open Government Data (OGD) Platform India / AGMARKNET (data.gov.in)',
     fetched_at: new Date().toISOString(),
     cached: false
   };
-
-  // Cache for 2 hours
-  await cacheService.set(cacheKey, responsePayload, CACHE_TTL_MINUTES);
-
-  return responsePayload;
 }
 
 module.exports = {
@@ -407,5 +483,6 @@ module.exports = {
   INDIAN_STATES,
   STATE_DISTRICTS,
   getDistrictsForState,
+  findStateForDistrict,
   DATA_GOV_IN_RESOURCE_ID
 };

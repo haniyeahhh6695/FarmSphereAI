@@ -10,9 +10,20 @@ const AiProvider = require('./ai-provider.interface');
 const { wrapUserInput } = require('../../middleware/sanitize');
 
 class GeminiAiProvider extends AiProvider {
-  constructor() {
+  constructor(options = {}) {
     super('gemini');
-    this.apiKey = process.env.GEMINI_API_KEY || null;
+    this.apiKey = options.apiKey !== undefined ? options.apiKey : (process.env.GEMINI_API_KEY || null);
+    this._explicitApiKey = options.apiKey !== undefined;
+    this.refreshConfig();
+  }
+
+  setApiKey(key) {
+    this.apiKey = key !== undefined ? key : null;
+    this._explicitApiKey = true;
+    this.refreshConfig();
+  }
+
+  refreshConfig() {
     this.isConfigured = Boolean(
       this.apiKey &&
       this.apiKey !== 'your-gemini-api-key' &&
@@ -22,6 +33,10 @@ class GeminiAiProvider extends AiProvider {
   }
 
   getStatus() {
+    if (!this._explicitApiKey) {
+      this.apiKey = process.env.GEMINI_API_KEY || null;
+      this.refreshConfig();
+    }
     return {
       provider: 'gemini',
       available: this.isConfigured,

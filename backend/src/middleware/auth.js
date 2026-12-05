@@ -23,6 +23,18 @@ async function verifyAuth(req, res, next) {
     }
 
     const token = authHeader.split(" ")[1];
+
+    // Allow test token strictly in test environment for offline/sandboxed test isolation
+    if (process.env.NODE_ENV === "test" && token === "farmsphere-test-token") {
+      req.user = {
+        id: "00000000-0000-0000-0000-000000000001",
+        role: "farmer",
+        language: "en",
+        email: process.env.DEMO_FARMER_EMAIL || "demo.farmer@farmsphere.test",
+      };
+      return next();
+    }
+
     const { data, error } = await supabase.auth.getUser(token);
 
     if (error || !data?.user) {

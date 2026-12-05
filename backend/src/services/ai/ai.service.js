@@ -16,7 +16,10 @@ class AiService {
 
     // Register supported providers
     this.registerProvider('mock', new MockAiProvider());
-    this.registerProvider('gemini', new GeminiAiProvider());
+    this.registerProvider(
+      'gemini',
+      new GeminiAiProvider({ apiKey: options.geminiApiKey })
+    );
 
     this.reconfigure(options);
   }
@@ -27,8 +30,16 @@ class AiService {
    * @param {object} [options]
    * @param {string} [options.aiProvider]
    * @param {string} [options.nodeEnv]
+   * @param {string} [options.geminiApiKey]
    */
   reconfigure(options = {}) {
+    if (options.geminiApiKey !== undefined) {
+      const gemini = this.providers.get('gemini');
+      if (gemini && typeof gemini.setApiKey === 'function') {
+        gemini.setApiKey(options.geminiApiKey);
+      }
+    }
+
     const isProd = options.nodeEnv !== undefined
       ? options.nodeEnv === 'production'
       : process.env.NODE_ENV === 'production';

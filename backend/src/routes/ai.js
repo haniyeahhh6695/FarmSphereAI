@@ -1,13 +1,19 @@
 /**
- * AI routes — Provider-independent AI advisory, conversation history, and proactive insights.
+ * AI routes — Provider-independent AI advisory, conversation history, and data-grounded insights.
  * All routes require authentication + AI rate limiter (mounted in app.js).
  */
 const express = require('express');
 const router = express.Router();
 const { sanitizeAIInput } = require('../middleware/sanitize');
 const { buildContextDocument, updateTopicMemory } = require('../services/farmer-context.service');
-const { aiService } = require('../services/ai/ai.service');
+const { aiService: defaultAiService } = require('../services/ai/ai.service');
+const { analyzeAndFetchContext } = require('../services/ai/query-classifier.service');
+const { TOOL_DEFINITIONS } = require('../services/ai/ai-tools.service');
 const { createClient } = require('@supabase/supabase-js');
+
+function getAiService(req) {
+  return req?.app?.locals?.aiService || defaultAiService;
+}
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -15,8 +21,16 @@ const supabase = createClient(
 );
 
 // GET /api/ai/status — check active AI provider and operational readiness
-router.get('/status', (_req, res) => {
-  return res.json(aiService.getStatus());
+router.get('/status', (req, res) => {
+  return res.json(getAiService(req).getStatus());
+});
+
+// GET /api/ai/tools — list available provider-independent AI tools and schemas
+router.get('/tools', (_req, res) => {
+  return res.json({
+    count: TOOL_DEFINITIONS.length,
+    tools: TOOL_DEFINITIONS,
+  });
 });
 
 // GET /api/ai/history — fetch user's stored AI conversation history
@@ -74,14 +88,15 @@ router.delete('/history', async (req, res) => {
 // POST /api/ai/chat — send a message to the AI assistant
 router.post('/chat', sanitizeAIInput, async (req, res) => {
   try {
-    const { message, history = [] } = req.body;
+    const { message, history = [], lat, lon } = req.body;
     if (!message || typeof message !== 'string' || !message.trim()) {
       return res.status(400).json({ error: 'Message text is required.' });
     }
 
     // Check if an eligible provider is active
-    if (!aiService.isAvailable()) {
-      const status = aiService.getStatus();
+    const activeAiService = getAiService(req);
+    if (!activeAiService.isAvailable()) {
+      const status = activeAiService.getStatus();
       return res.status(503).json({
         error: `Live AI service is currently unavailable. ${status.configurationIssue || 'No active AI provider configured.'}`,
         status: 'unavailable',
@@ -108,22 +123,50 @@ router.post('/chat', sanitizeAIInput, async (req, res) => {
       farmerProfile = prof;
     }
 
-    // 3. Delegate to the active AI provider
-    const aiResult = await aiService.chat({
+    // 3. Query Understanding & Selective Ground Truth Context Retrieval
+    const queryContext = await analyzeAndFetchContext({
+      message: message.trim(),
+      userId,
+      lat,
+      lon,
+    });
+
+    // 4. Delegate to the active AI provider
+    const aiResult = await activeAiService.chat({
       contextDocument: contextDoc,
       message: message.trim(),
       history,
       language: req.user?.language || 'en',
       farmerProfile,
       userId,
+      groundingData: queryContext.groundingData,
+      sources: queryContext.sources,
+      followUps: queryContext.followUps,
+      followUpNeeded: queryContext.followUpNeeded,
     });
 
     const responseText = aiResult.reply;
+    const finalGroundingData = aiResult.groundingData || queryContext.groundingData || {};
+    const finalSources = aiResult.sources || queryContext.sources || [];
+    const finalFollowUps = aiResult.followUps || queryContext.followUps || [];
 
-    // 4. Save/update conversation thread in database
+    // 5. Save/update conversation thread in database
     const nowIso = new Date().toISOString();
-    const newUserMsg = { id: `u_${Date.now()}`, sender: 'user', text: message.trim(), timestamp: nowIso };
-    const newAiMsg = { id: `ai_${Date.now()}`, sender: 'ai', text: responseText, timestamp: nowIso };
+    const newUserMsg = {
+      id: `u_${Date.now()}`,
+      sender: 'user',
+      text: message.trim(),
+      timestamp: nowIso,
+    };
+    const newAiMsg = {
+      id: `ai_${Date.now()}`,
+      sender: 'ai',
+      text: responseText,
+      timestamp: nowIso,
+      groundingData: finalGroundingData,
+      sources: finalSources,
+      followUps: finalFollowUps,
+    };
 
     try {
       const { data: existingConv } = await supabase
@@ -156,12 +199,15 @@ router.post('/chat', sanitizeAIInput, async (req, res) => {
           });
       }
 
-      // 5. Asynchronously update topic memory summary (non-blocking)
+      // 6. Asynchronously update topic memory summary (non-blocking)
       updateTopicMemory(userId, message.slice(0, 100)).catch(() => {});
 
       return res.json({
         reply: responseText,
         messages: updatedMessages,
+        groundingData: finalGroundingData,
+        sources: finalSources,
+        followUps: finalFollowUps,
         provider: aiResult.provider,
         isMock: aiResult.isMock,
         isDemonstration: aiResult.isDemonstration,
@@ -171,6 +217,9 @@ router.post('/chat', sanitizeAIInput, async (req, res) => {
       console.warn('[AI CHAT DB SAVE WARNING]', dbErr.message);
       return res.json({
         reply: responseText,
+        groundingData: finalGroundingData,
+        sources: finalSources,
+        followUps: finalFollowUps,
         provider: aiResult.provider,
         isMock: aiResult.isMock,
         isDemonstration: aiResult.isDemonstration,
@@ -187,8 +236,9 @@ router.post('/chat', sanitizeAIInput, async (req, res) => {
 // POST /api/ai/crop-disease — analyse crop disease
 router.post('/crop-disease', async (req, res) => {
   try {
-    if (!aiService.isAvailable()) {
-      const status = aiService.getStatus();
+    const activeAiService = getAiService(req);
+    if (!activeAiService.isAvailable()) {
+      const status = activeAiService.getStatus();
       return res.status(503).json({
         error: `Crop disease analysis is currently unavailable. ${status.configurationIssue || 'No active AI provider configured.'}`,
         status: 'unavailable',
@@ -196,41 +246,32 @@ router.post('/crop-disease', async (req, res) => {
     }
 
     const { cropType, language } = req.body;
-    const result = await aiService.analyseCropDisease({
+    const result = await activeAiService.analyseCropDisease({
       cropType: cropType || 'Crop',
       language: language || req.user?.language || 'en',
     });
+
     return res.json(result);
   } catch (err) {
-    console.error('[AI CROP DISEASE ERROR]', err.message);
+    console.error('[CROP DISEASE ERROR]', err.message);
     const status = err.statusCode || 500;
-    return res.status(status).json({ error: 'Crop disease analysis error: ' + err.message });
+    return res.status(status).json({ error: err.message || 'Crop disease analysis error' });
   }
 });
 
-// GET /api/ai/proactive-insight — get today's AI tip for dashboard
+// GET /api/ai/proactive-insight — fetch dashboard proactive insight
 router.get('/proactive-insight', async (req, res) => {
   try {
     const userId = req.user?.id;
     const contextDoc = await buildContextDocument(userId);
-    const insight = await aiService.getProactiveInsight({ contextDocument: contextDoc, userId });
-    return res.json({
-      insight: insight.text,
-      isMock: insight.isMock,
-      isDemonstration: insight.isDemonstration,
-      provider: insight.provider,
-      available: insight.available !== false,
-      date: new Date().toISOString(),
+    const result = await getAiService(req).getProactiveInsight({
+      contextDocument: contextDoc,
+      language: req.user?.language || 'en',
     });
-  } catch (_err) {
-    return res.json({
-      insight: 'Inspect soil moisture and weather conditions before scheduling irrigation today.',
-      isMock: true,
-      isDemonstration: true,
-      provider: 'mock',
-      available: false,
-      date: new Date().toISOString(),
-    });
+    return res.json(result);
+  } catch (err) {
+    console.error('[PROACTIVE INSIGHT ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to generate proactive insight.' });
   }
 });
 
