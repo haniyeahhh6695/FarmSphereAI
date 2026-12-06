@@ -5,20 +5,25 @@ import {
   ArrowRight,
   Bell,
   BookOpen,
+  Bug,
   Calendar,
   CloudSun,
+  Compass,
   Droplets,
+  FlaskConical,
   Home,
+  Landmark,
   Leaf,
   LogOut,
   MapPin,
-  MessageCircle,
   Mic,
+  Search,
   Settings,
   ShoppingBasket,
   Sprout,
   TrendingUp,
   Users,
+  Wheat,
   Wind,
   Zap,
 } from "lucide-react";
@@ -90,7 +95,7 @@ function calculateProfileCompletion(profile: Record<string, unknown> | null): nu
 
 const NAV_ITEMS: NavItem[] = [
   { name: "Dashboard", icon: Home, href: "/dashboard" },
-  { name: "AI Assistant", icon: MessageCircle, href: "/dashboard/ai" },
+  { name: "Information Hub", icon: Compass, href: "/dashboard/hub" },
   { name: "My Farm", icon: Sprout, href: "/dashboard/farm" },
   { name: "Crop Calendar", icon: Calendar, href: "/dashboard/crop-calendar" },
   { name: "Weather", icon: CloudSun, href: "/dashboard/weather" },
@@ -104,13 +109,22 @@ const BOTTOM_NAV: NavItem[] = [
   { name: "Logout", icon: LogOut, href: "/logout" },
 ];
 
-const QUICK_PROMPTS: QuickPrompt[] = [
-  { emoji: "🌱", label: "Crop health tips" },
-  { emoji: "🌦️", label: "Weather impact" },
-  { emoji: "🐛", label: "Pest problems" },
-  { emoji: "📈", label: "Market prices" },
-  { emoji: "💧", label: "Irrigation advice" },
-  { emoji: "🏛️", label: "Government schemes" },
+const HUB_MODULES: {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: React.ElementType;
+  href: string;
+}[] = [
+  { id: "weather", title: "Weather & Alerts", subtitle: "7-day forecast & warnings", icon: CloudSun, href: "/dashboard/weather" },
+  { id: "market", title: "Mandi & Market Prices", subtitle: "AGMARKNET modal rates", icon: ShoppingBasket, href: "/dashboard/market" },
+  { id: "diseases", title: "Crop Diseases & Pests", subtitle: "Symptom check & IPM", icon: Bug, href: "/dashboard/hub?topic=diseases" },
+  { id: "soil", title: "Soil & Fertilizer", subtitle: "pH & nutrient guidance", icon: FlaskConical, href: "/dashboard/hub?topic=soil" },
+  { id: "calendar", title: "Crop Planning & Calendar", subtitle: "Sowing & task schedule", icon: Calendar, href: "/dashboard/crop-calendar" },
+  { id: "irrigation", title: "Irrigation & Water", subtitle: "Rainfall-aware scheduling", icon: Droplets, href: "/dashboard/hub?topic=irrigation" },
+  { id: "schemes", title: "Government Schemes", subtitle: "Eligibility & official links", icon: Landmark, href: "/dashboard/hub?topic=schemes" },
+  { id: "practices", title: "Farming Practices", subtitle: "Cultivation & weed control", icon: BookOpen, href: "/dashboard/hub?topic=practices" },
+  { id: "harvest", title: "Harvest & Storage", subtitle: "Maturity & safe storage", icon: Wheat, href: "/dashboard/hub?topic=harvest" },
 ];
 
 const NOTIFICATIONS: Notification[] = [
@@ -208,7 +222,7 @@ function GlassCard({
   return (
     <div
       onClick={onClick}
-      className={`rounded-[1.5rem] border border-white/70 bg-white/65 shadow-lg backdrop-blur-xl ${className}`}
+      className={`rounded-2xl border border-[#16591B]/12 bg-white shadow-sm ${className}`}
     >
       {children}
     </div>
@@ -225,10 +239,10 @@ function SectionHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-5 flex items-start justify-between">
+    <div className="mb-5 flex items-start justify-between gap-3">
       <div>
-        <h2 className="text-base font-bold text-[#12351A]">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs text-[#52715A]">{subtitle}</p>}
+        <h2 className="text-lg font-bold text-[#12351A]">{title}</h2>
+        {subtitle && <p className="mt-1 text-xs sm:text-sm text-[#52715A]">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -327,7 +341,7 @@ export default function DashboardPage() {
           setIsListening(false);
           const transcript = event.results[0][0].transcript;
           if (transcript) {
-            router.push(`/dashboard/ai?q=${encodeURIComponent(transcript)}`);
+            router.push(`/dashboard/hub?q=${encodeURIComponent(transcript)}`);
           }
         };
 
@@ -342,7 +356,7 @@ export default function DashboardPage() {
   const handleAiSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (aiInput.trim()) {
-      router.push(`/dashboard/ai?q=${encodeURIComponent(aiInput.trim())}`);
+      router.push(`/dashboard/hub?q=${encodeURIComponent(aiInput.trim())}`);
     }
   };
 
@@ -383,41 +397,43 @@ export default function DashboardPage() {
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col overflow-y-auto bg-[#16591B] p-6 text-white transition-transform duration-300 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col overflow-y-auto bg-[#16591B] p-5 text-white transition-transform duration-300 lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Mobile close button */}
-        <button
-          onClick={() => setSidebarOpen(false)}
-          className="mb-4 self-end rounded-lg p-1 text-white/70 hover:bg-white/10 lg:hidden"
-          aria-label="Close sidebar"
-        >
-          ✕
-        </button>
-
-        {/* Brand */}
-        <div className="flex items-center gap-2 text-lg font-bold">
-          <Sprout className="text-[#1DE527]" size={24} />
-          <span>FarmSphere AI</span>
+        {/* Brand + Mobile close button */}
+        <div className="mb-5 flex items-center justify-between px-1">
+          <div className="flex items-center gap-2.5 text-lg font-bold tracking-tight">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white">
+              <Sprout size={20} />
+            </span>
+            <span>FarmSphere</span>
+          </div>
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-white/80 transition hover:bg-white/10 hover:text-white lg:hidden"
+            aria-label="Close sidebar"
+          >
+            ✕
+          </button>
         </div>
 
         {/* Farmer profile chip */}
-        <div className="mt-6 flex items-center gap-3 rounded-2xl bg-white/10 px-4 py-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1DE527] text-sm font-bold text-[#12351A]">
+        <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/10 px-3.5 py-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1DE527] text-sm font-bold text-[#12351A]">
             {farmerName.charAt(0)}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{farmerName}</p>
-            <p className="flex items-center gap-1 truncate text-[11px] text-white/55">
-              <MapPin size={10} />
+            <p className="truncate text-sm font-semibold text-white">{farmerName}</p>
+            <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-white/80">
+              <MapPin size={12} className="shrink-0" />
               {farmerDistrict}, {farmerState}
             </p>
           </div>
         </div>
 
         {/* Primary nav */}
-        <nav className="mt-6 space-y-1" aria-label="Primary navigation">
+        <nav className="mt-5 space-y-1" aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.name;
@@ -431,22 +447,20 @@ export default function DashboardPage() {
                     router.push(item.href);
                   }
                 }}
-                className={`group flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-white/40 ${
+                className={`group flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-white/50 ${
                   isActive
-                    ? "bg-white/15 text-white"
-                    : "text-white/65 hover:bg-white/10 hover:text-white"
+                    ? "bg-white/20 font-semibold text-white shadow-sm"
+                    : "font-medium text-white/80 hover:bg-white/10 hover:text-white"
                 }`}
                 aria-current={isActive ? "page" : undefined}
               >
                 <Icon
-                  size={17}
-                  className={`shrink-0 transition-transform duration-150 ${
-                    isActive ? "" : "group-hover:scale-110"
-                  }`}
+                  size={18}
+                  className="shrink-0"
                 />
                 <span className="truncate">{item.name}</span>
                 {item.badge ? (
-                  <span className="ml-auto flex h-5 w-5 items-center justify-center rounded-full bg-[#F93E3E] text-[10px] font-bold">
+                  <span className="ml-auto flex h-5 w-5 items-center justify-center rounded-full bg-[#F93E3E] text-[11px] font-bold">
                     {item.badge}
                   </span>
                 ) : null}
@@ -456,7 +470,7 @@ export default function DashboardPage() {
         </nav>
 
         {/* Bottom nav */}
-        <div className="mt-auto space-y-1 border-t border-white/10 pt-4">
+        <div className="mt-auto space-y-1 border-t border-white/15 pt-4">
           {BOTTOM_NAV.map((item) => {
             const Icon = item.icon;
             const isLogout = item.name === "Logout";
@@ -471,9 +485,9 @@ export default function DashboardPage() {
                     router.push(item.href);
                   }
                 }}
-                className="group flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium text-white/60 transition-all hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/40"
+                className="group flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/50"
               >
-                <Icon size={17} className="shrink-0 transition-transform group-hover:scale-110" />
+                <Icon size={18} className="shrink-0" />
                 {item.name}
               </button>
             );
@@ -484,72 +498,73 @@ export default function DashboardPage() {
       {/* Main content */}
       <section className="min-h-screen lg:ml-64">
         {/* Top bar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#16591B]/10 bg-white/50 px-6 py-4 backdrop-blur-xl lg:px-10">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setSidebarOpen(true)}
-              className="rounded-lg p-2 text-[#16591B] hover:bg-white/80 lg:hidden"
-              aria-label="Open menu"
-            >
-              ☰
-            </button>
-            <div>
-              <p className="text-xs text-[#52715A]">{greeting} 👋</p>
-              <h1 className="text-lg font-bold leading-tight">Farmer Dashboard</h1>
+        <header className="sticky top-0 z-20 border-b border-[#16591B]/10 bg-white/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setSidebarOpen(true)}
+                className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#16591B]/15 bg-[#F2F2E7] text-[#16591B] transition hover:bg-[#16591B]/10 lg:hidden"
+                aria-label="Open menu"
+              >
+                ☰
+              </button>
+              <div>
+                <p className="text-xs font-medium text-[#52715A]">{greeting}</p>
+                <h1 className="text-lg font-bold leading-snug tracking-tight text-[#12351A] sm:text-xl">
+                  Farmer Dashboard
+                </h1>
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            {/* Notification bell */}
-            <button
-              onClick={() => router.push("/dashboard/notifications")}
-              className="relative rounded-xl bg-white/70 p-2.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
-              aria-label={`Notifications — ${unreadCount} unread`}
-            >
-              <Bell size={19} className="text-[#16591B]" />
-              {unreadCount > 0 && (
-                <span
-                  className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#F93E3E] text-[9px] font-bold text-white"
-                  aria-hidden="true"
-                >
-                  {unreadCount}
-                </span>
-              )}
-            </button>
+            <div className="flex items-center gap-2.5">
+              {/* Notification bell */}
+              <button
+                onClick={() => router.push("/dashboard/notifications")}
+                className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-[#16591B]/12 bg-white text-[#16591B] shadow-sm transition hover:border-[#16591B]/30 hover:bg-[#F2F2E7]/60 focus:outline-none focus:ring-2 focus:ring-[#16591B]/30"
+                aria-label={`Notifications — ${unreadCount} unread`}
+              >
+                <Bell size={20} />
+                {unreadCount > 0 && (
+                  <span
+                    className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#F93E3E] text-[10px] font-bold text-white"
+                    aria-hidden="true"
+                  >
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
 
-            {/* Voice button */}
-            <button
-              onClick={handleVoiceAssistant}
-              className={`rounded-xl p-2.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#1DE527] ${
-                isListening ? "animate-pulse bg-[#1DE527] text-[#12351A]" : "bg-white/70 text-[#16591B]"
-              }`}
-              aria-label="Voice assistant"
-              title={isListening ? "Listening..." : "Click to speak"}
-            >
-              <Mic size={19} />
-            </button>
+              {/* Voice button */}
+              <button
+                onClick={handleVoiceAssistant}
+                className={`flex h-11 w-11 items-center justify-center rounded-xl border shadow-sm transition focus:outline-none focus:ring-2 focus:ring-[#16591B]/30 ${
+                  isListening
+                    ? "animate-pulse border-[#1DE527] bg-[#1DE527] text-[#12351A]"
+                    : "border-[#16591B]/12 bg-white text-[#16591B] hover:border-[#16591B]/30 hover:bg-[#F2F2E7]/60"
+                }`}
+                aria-label="Voice assistant"
+                title={isListening ? "Listening..." : "Click to speak"}
+              >
+                <Mic size={20} />
+              </button>
+            </div>
           </div>
         </header>
 
         {/* Page body */}
-        <div className="space-y-8 p-5 lg:p-10">
+        <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:space-y-8 lg:p-8">
           {/* 1. Today's Farm Summary hero */}
-          <div className="relative overflow-hidden rounded-[2rem] bg-[#16591B] p-8 text-white shadow-2xl lg:p-10">
-            {/* Decorative circles */}
-            <div className="pointer-events-none absolute -right-10 -top-10 h-52 w-52 rounded-full bg-white/5" />
-            <div className="pointer-events-none absolute -bottom-8 right-16 h-36 w-36 rounded-full bg-white/5" />
-            <div className="pointer-events-none absolute bottom-4 right-4 h-16 w-16 rounded-full bg-[#1DE527]/20" />
-
+          <div className="relative overflow-hidden rounded-2xl bg-[#16591B] p-6 text-white shadow-sm sm:p-8">
             <div className="relative max-w-2xl">
-              <p className="text-xs font-medium uppercase tracking-widest text-white/50">
+              <p className="text-xs font-semibold uppercase tracking-widest text-white/75">
                 Today&apos;s Farm Summary
               </p>
 
-              <h2 className="mt-2 text-2xl font-bold lg:text-3xl">
-                {greeting}, {farmerName}! 🌱
+              <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+                {greeting}, {farmerName}!
               </h2>
 
-              <p className="mt-3 max-w-md text-sm leading-7 text-white/70">
+              <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-white/85 sm:text-base">
                 Here&apos;s everything you need to stay informed, make smarter
                 decisions, and grow better today.
               </p>
@@ -560,20 +575,20 @@ export default function DashboardPage() {
                   farmerCrops.map((crop) => (
                     <span
                       key={crop}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-medium text-white"
                     >
-                      <Sprout size={11} />
+                      <Sprout size={13} />
                       {crop}
                     </span>
                   ))
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
-                    <Sprout size={11} />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-medium text-white">
+                    <Sprout size={13} />
                     No crops added yet
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
-                  <MapPin size={11} />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-medium text-white">
+                  <MapPin size={13} />
                   {farmerLandAcres > 0 ? `${farmerLandAcres} acres` : "Land size pending"} · {farmerDistrict}
                 </span>
               </div>
@@ -585,27 +600,27 @@ export default function DashboardPage() {
             {/* Weather */}
             <GlassCard
               onClick={() => router.push("/dashboard/weather")}
-              className="cursor-pointer p-5 transition-all hover:-translate-y-1 hover:shadow-xl"
+              className="cursor-pointer p-5 transition hover:border-[#16591B]/30 hover:shadow-md"
             >
               <div className="flex items-start justify-between">
                 <div className="rounded-xl bg-[#4FC3F7]/15 p-3 text-[#0d6fa3]">
-                  <CloudSun size={21} />
+                  <CloudSun size={22} />
                 </div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#52715A]">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#52715A]">
                   Weather
                 </span>
               </div>
-              <p className="mt-5 text-3xl font-bold tracking-tight">--°C</p>
-              <p className="mt-1 text-xs text-[#52715A]">
-                Weather data coming soon
+              <p className="mt-4 text-3xl font-bold tracking-tight text-[#12351A]">--°C</p>
+              <p className="mt-1 text-xs font-medium text-[#52715A]">
+                View live local weather
               </p>
               <div className="mt-4 flex items-center gap-3 text-xs text-[#52715A]">
                 <span className="flex items-center gap-1">
-                  <Droplets size={11} />
+                  <Droplets size={12} />
                   --%
                 </span>
                 <span className="flex items-center gap-1">
-                  <Wind size={11} />
+                  <Wind size={12} />
                   -- km/h
                 </span>
               </div>
@@ -614,34 +629,34 @@ export default function DashboardPage() {
             {/* My Farm / Crops */}
             <GlassCard
               onClick={() => router.push("/dashboard/farm")}
-              className="cursor-pointer p-5 transition-all hover:-translate-y-1 hover:shadow-xl"
+              className="cursor-pointer p-5 transition hover:border-[#16591B]/30 hover:shadow-md"
             >
               <div className="flex items-start justify-between">
-                <div className="rounded-xl bg-[#1DE527]/10 p-3 text-[#16591B]">
-                  <Sprout size={21} />
+                <div className="rounded-xl bg-[#1DE527]/15 p-3 text-[#16591B]">
+                  <Sprout size={22} />
                 </div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#52715A]">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#52715A]">
                   My Farm
                 </span>
               </div>
-              <p className="mt-5 text-3xl font-bold tracking-tight">
+              <p className="mt-4 text-3xl font-bold tracking-tight text-[#12351A]">
                 {farmerCrops.length}
               </p>
-              <p className="mt-1 text-xs text-[#52715A]">
+              <p className="mt-1 text-xs font-medium text-[#52715A]">
                 Crops registered
               </p>
-              <div className="mt-4 flex flex-wrap gap-1">
+              <div className="mt-4 flex flex-wrap gap-1.5">
                 {farmerCrops.length > 0 ? (
                   farmerCrops.map((c) => (
                     <span
                       key={c}
-                      className="rounded-full bg-[#1DE527]/10 px-2 py-0.5 text-[10px] font-medium text-[#16591B]"
+                      className="rounded-full bg-[#1DE527]/15 px-2.5 py-0.5 text-xs font-medium text-[#16591B]"
                     >
                       {c}
                     </span>
                   ))
                 ) : (
-                  <span className="text-[10px] text-[#52715A]">
+                  <span className="text-xs text-[#52715A]">
                     Add crops in profile
                   </span>
                 )}
@@ -651,131 +666,134 @@ export default function DashboardPage() {
             {/* Market */}
             <GlassCard
               onClick={() => router.push("/dashboard/market")}
-              className="cursor-pointer p-5 transition-all hover:-translate-y-1 hover:shadow-xl"
+              className="cursor-pointer p-5 transition hover:border-[#16591B]/30 hover:shadow-md"
             >
               <div className="flex items-start justify-between">
-                <div className="rounded-xl bg-amber-50 p-3 text-amber-600">
-                  <ShoppingBasket size={21} />
+                <div className="rounded-xl bg-amber-50 p-3 text-amber-700">
+                  <ShoppingBasket size={22} />
                 </div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#52715A]">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#52715A]">
                   Market
                 </span>
               </div>
-              <p className="mt-5 text-3xl font-bold tracking-tight">--</p>
-              <p className="mt-1 text-xs text-[#52715A]">
-                Market data coming soon
+              <p className="mt-4 text-3xl font-bold tracking-tight text-[#12351A]">--</p>
+              <p className="mt-1 text-xs font-medium text-[#52715A]">
+                Check mandi prices
               </p>
-              <div className="mt-4 flex items-center gap-1 text-[11px] text-[#52715A]">
-                <TrendingUp size={11} />
-                Live mandi prices soon
+              <div className="mt-4 flex items-center gap-1.5 text-xs font-medium text-[#52715A]">
+                <TrendingUp size={13} />
+                AGMARKNET daily rates
               </div>
             </GlassCard>
 
             {/* Notifications */}
             <GlassCard
               onClick={() => router.push("/dashboard/notifications")}
-              className="cursor-pointer p-5 transition-all hover:-translate-y-1 hover:shadow-xl"
+              className="cursor-pointer p-5 transition hover:border-[#16591B]/30 hover:shadow-md"
             >
               <div className="flex items-start justify-between">
                 <div className="rounded-xl bg-[#F93E3E]/10 p-3 text-[#F93E3E]">
-                  <Bell size={21} />
+                  <Bell size={22} />
                 </div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#52715A]">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#52715A]">
                   Notifications
                 </span>
               </div>
-              <p className="mt-5 text-3xl font-bold tracking-tight">
+              <p className="mt-4 text-3xl font-bold tracking-tight text-[#12351A]">
                 {unreadCount}
               </p>
-              <p className="mt-1 text-xs text-[#52715A]">
+              <p className="mt-1 text-xs font-medium text-[#52715A]">
                 Unread alerts
               </p>
-              <div className="mt-4 flex items-center gap-1 text-[11px] font-medium text-[#F93E3E]">
-                <Zap size={11} />
+              <div className="mt-4 flex items-center gap-1.5 text-xs font-semibold text-[#F93E3E]">
+                <Zap size={13} />
                 {unreadCount} need your attention
               </div>
             </GlassCard>
           </div>
 
-          {/* 3. AI Assistant + Farm Profile row */}
+          {/* 3. Farmer Information Hub + Farm Profile row */}
           <div className="grid gap-6 xl:grid-cols-3">
-            {/* AI Assistant panel */}
-            <GlassCard className="p-7 xl:col-span-2">
+            {/* Farmer Information Hub */}
+            <GlassCard className="p-6 sm:p-7 xl:col-span-2">
               <SectionHeader
-                title="Ask FarmSphere AI"
-                subtitle="Get intelligent farming guidance in your language"
+                title="What do you need help with today?"
+                subtitle="Select a farming topic for guided reports, live data, and source-backed guidance"
                 action={
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1DE527]/15 px-3 py-1 text-[11px] font-semibold text-[#16591B]">
-                    <Zap size={10} />
-                    Powered by Gemini
-                  </span>
+                  <Link
+                    href="/dashboard/hub"
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full bg-[#16591B]/10 px-3.5 py-1.5 text-xs font-semibold text-[#16591B] transition hover:bg-[#16591B]/20"
+                  >
+                    <Compass size={14} />
+                    All Modules
+                  </Link>
                 }
               />
 
-              {/* Input area */}
-              <form onSubmit={handleAiSubmit} className="rounded-2xl bg-[#F2F2E7] p-4">
+              {/* Optional one-shot topic search */}
+              <form
+                onSubmit={handleAiSubmit}
+                className="mb-5 rounded-xl border border-[#16591B]/15 bg-[#F2F2E7]/70 p-2.5 transition focus-within:border-[#16591B] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#16591B]/15"
+              >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#16591B] text-white">
-                    <MessageCircle size={16} />
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#16591B] text-white">
+                    <Search size={18} />
                   </div>
                   <input
                     type="text"
                     value={aiInput}
                     onChange={(e) => setAiInput(e.target.value)}
-                    placeholder="What would you like help with today?"
-                    className="flex-1 bg-transparent text-sm text-[#12351A] placeholder:text-[#52715A] focus:outline-none"
-                    aria-label="Ask FarmSphere AI"
+                    placeholder="Quick search by crop, disease, scheme, weather, or mandi..."
+                    className="min-h-[40px] flex-1 bg-transparent text-sm text-[#12351A] placeholder:text-[#52715A] focus:outline-none"
+                    aria-label="Search farming information"
                   />
                   <button
                     type="submit"
-                    className="shrink-0 rounded-xl bg-[#16591B] p-2.5 text-white shadow-sm transition hover:bg-[#124716] focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
-                    aria-label="Send message"
+                    className="min-h-[42px] shrink-0 rounded-lg bg-[#16591B] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#124716] focus:outline-none focus:ring-2 focus:ring-[#16591B]/40"
                   >
-                    <ArrowRight size={15} />
+                    Find Info
                   </button>
-                </div>
-
-                {/* Quick prompt chips */}
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {QUICK_PROMPTS.map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => router.push(`/dashboard/ai?q=${encodeURIComponent(p.label)}`)}
-                      className="rounded-full bg-white px-3 py-1.5 text-[11px] font-medium text-[#12351A] shadow-sm transition hover:bg-[#1DE527]/10 hover:shadow focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
-                    >
-                      {p.emoji} {p.label}
-                    </button>
-                  ))}
                 </div>
               </form>
 
-              {/* Open full assistant button */}
-              <button
-                onClick={() => router.push("/dashboard/ai")}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#16591B] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#124716] focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
-              >
-                <MessageCircle size={16} />
-                Open Full AI Assistant
-                <ArrowRight size={14} className="ml-auto" />
-              </button>
+              {/* 9 Dedicated Agricultural Modules */}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {HUB_MODULES.map((mod) => {
+                  const Icon = mod.icon;
+                  return (
+                    <Link
+                      key={mod.id}
+                      href={mod.href}
+                      className="group flex items-start gap-3 rounded-xl border border-[#16591B]/12 bg-[#F2F2E7]/35 p-3.5 transition hover:border-[#16591B]/30 hover:bg-white hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-[#16591B]/30"
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#16591B]/10 text-[#16591B] transition group-hover:bg-[#16591B] group-hover:text-white">
+                        <Icon size={19} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#12351A]">{mod.title}</p>
+                        <p className="mt-0.5 text-xs leading-snug text-[#52715A]">{mod.subtitle}</p>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
             </GlassCard>
 
             {/* Farm Profile completion */}
-            <GlassCard className="p-7">
+            <GlassCard className="flex flex-col p-6 sm:p-7">
               <SectionHeader
                 title="Farm Profile"
                 subtitle="Complete your farm details"
               />
 
               {/* Avatar + name */}
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#1DE527]/15 text-[#16591B]">
+              <div className="flex items-center gap-3.5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#1DE527]/15 text-[#16591B]">
                   <Leaf size={22} />
                 </div>
-                <div>
-                  <p className="font-semibold">{farmerName}</p>
-                  <p className="text-xs text-[#52715A]">
+                <div className="min-w-0">
+                  <p className="truncate font-bold text-[#12351A]">{farmerName}</p>
+                  <p className="truncate text-xs text-[#52715A]">
                     {farmerDistrict}, {farmerState}
                   </p>
                 </div>
@@ -783,29 +801,29 @@ export default function DashboardPage() {
 
               {/* Farm stats */}
               <div className="mt-5 grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-[#F2F2E7] p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#52715A]">
+                <div className="rounded-xl bg-[#F2F2E7] p-3.5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#52715A]">
                     Crops
                   </p>
-                  <p className="mt-1 text-lg font-bold">{farmerCrops.length}</p>
+                  <p className="mt-1 text-xl font-bold text-[#12351A]">{farmerCrops.length}</p>
                 </div>
-                <div className="rounded-xl bg-[#F2F2E7] p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#52715A]">
+                <div className="rounded-xl bg-[#F2F2E7] p-3.5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#52715A]">
                     Land
                   </p>
-                  <p className="mt-1 text-lg font-bold">{farmerLandAcres} ac</p>
+                  <p className="mt-1 text-xl font-bold text-[#12351A]">{farmerLandAcres} ac</p>
                 </div>
               </div>
 
               {/* Profile completion progress */}
               <div className="mt-5">
-                <div className="flex justify-between text-xs">
+                <div className="flex justify-between text-xs font-medium">
                   <span className="text-[#52715A]">Profile completion</span>
                   <span className="font-bold text-[#16591B]">
                     {profileCompletionPct}%
                   </span>
                 </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#16591B]/10">
+                <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#16591B]/10">
                   <div
                     className="h-full rounded-full bg-[#16591B] transition-all duration-500"
                     style={{ width: `${profileCompletionPct}%` }}
@@ -816,15 +834,14 @@ export default function DashboardPage() {
                     aria-label="Profile completion"
                   />
                 </div>
-                <p className="mt-1.5 text-[10px] text-[#52715A]">
-                  Add soil type, crop details &amp; farm photo to unlock AI
-                  recommendations.
+                <p className="mt-2 text-xs leading-relaxed text-[#52715A]">
+                  Add soil type, crop details &amp; farm photo to get better local recommendations.
                 </p>
               </div>
 
               <Link
                 href="/dashboard/farm"
-                className="mt-5 flex w-full items-center justify-center rounded-xl bg-[#16591B] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#124716] focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
+                className="mt-auto flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#16591B] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#124716] focus:outline-none focus:ring-2 focus:ring-[#16591B]/40"
               >
                 {profileCompletionPct === 100 ? "Edit Farm Profile" : "Complete Farm Profile"}
               </Link>
@@ -834,14 +851,14 @@ export default function DashboardPage() {
           {/* 4. Notifications + Market row */}
           <div className="grid gap-6 xl:grid-cols-2">
             {/* Recent notifications */}
-            <GlassCard className="p-7">
+            <GlassCard className="p-6 sm:p-7">
               <SectionHeader
                 title="Recent Notifications"
-                subtitle="Alerts, reminders &amp; AI tips"
+                subtitle="Alerts, reminders &amp; farming tips"
                 action={
                   <button
                     onClick={() => router.push("/dashboard/notifications")}
-                    className="text-xs font-semibold text-[#16591B] hover:underline focus:outline-none"
+                    className="min-h-[36px] rounded-lg px-2.5 text-xs font-semibold text-[#16591B] transition hover:bg-[#16591B]/10 focus:outline-none focus:ring-2 focus:ring-[#16591B]/30"
                   >
                     View all
                   </button>
@@ -853,14 +870,14 @@ export default function DashboardPage() {
                   <li key={n.id}>
                     <div
                       onClick={() => router.push("/dashboard/notifications")}
-                      className={`flex cursor-pointer gap-3 rounded-2xl border p-4 transition hover:shadow-md ${
+                      className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition hover:border-[#16591B]/30 hover:shadow-xs ${
                         n.read
-                          ? "border-white/60 bg-white/40"
-                          : "border-white/80 bg-white/70"
+                          ? "border-[#16591B]/10 bg-[#F2F2E7]/35"
+                          : "border-[#16591B]/20 bg-white"
                       }`}
                     >
                       {/* Type dot */}
-                      <div className="flex flex-col items-center pt-1">
+                      <div className="flex flex-col items-center pt-1.5">
                         <span
                           className={`h-2.5 w-2.5 shrink-0 rounded-full ${notifDotColor(n.type)}`}
                           aria-hidden="true"
@@ -870,24 +887,24 @@ export default function DashboardPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <span
-                            className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${notifTypeStyle(n.type)}`}
+                            className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${notifTypeStyle(n.type)}`}
                           >
                             {n.type === "ai"
-                              ? "AI Tip"
+                              ? "Tip"
                               : n.type.charAt(0).toUpperCase() + n.type.slice(1)}
                           </span>
-                          <span className="shrink-0 text-[10px] text-[#52715A]">
+                          <span className="shrink-0 text-xs text-[#52715A]">
                             {n.time}
                           </span>
                         </div>
                         <p
-                          className={`mt-1.5 text-xs font-semibold ${
+                          className={`mt-1.5 text-sm font-semibold ${
                             n.read ? "text-[#52715A]" : "text-[#12351A]"
                           }`}
                         >
                           {n.title}
                         </p>
-                        <p className="mt-0.5 text-[11px] leading-relaxed text-[#52715A]">
+                        <p className="mt-0.5 text-xs leading-relaxed text-[#52715A]">
                           {n.body}
                         </p>
                       </div>
@@ -898,21 +915,21 @@ export default function DashboardPage() {
             </GlassCard>
 
             {/* Market price placeholder */}
-            <GlassCard className="p-7">
+            <GlassCard className="flex flex-col p-6 sm:p-7">
               <SectionHeader
                 title="Market Prices"
-                subtitle="Indicative mandi prices — live data coming soon"
+                subtitle="Indicative mandi rates — view live prices inside"
                 action={
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-600">
-                    <TrendingUp size={9} />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                    <TrendingUp size={12} />
                     Indicative
                   </span>
                 }
               />
 
-              <div className="overflow-hidden rounded-2xl border border-white/60">
+              <div className="overflow-hidden rounded-xl border border-[#16591B]/12">
                 {/* Table header */}
-                <div className="grid grid-cols-3 bg-[#F2F2E7] px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-[#52715A]">
+                <div className="grid grid-cols-3 bg-[#F2F2E7] px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#52715A]">
                   <span>Crop</span>
                   <span className="text-center">Price</span>
                   <span className="text-right">Change</span>
@@ -924,22 +941,22 @@ export default function DashboardPage() {
                     <li
                       key={row.crop}
                       onClick={() => router.push("/dashboard/market")}
-                      className={`grid cursor-pointer grid-cols-3 items-center px-4 py-3.5 text-sm transition hover:bg-[#F2F2E7]/60 ${
+                      className={`grid cursor-pointer grid-cols-3 items-center px-4 py-3.5 text-sm transition hover:bg-[#F2F2E7]/50 ${
                         i < MARKET_ROWS.length - 1
-                          ? "border-b border-[#16591B]/5"
+                          ? "border-b border-[#16591B]/10"
                           : ""
                       }`}
                     >
-                      <span className="font-medium text-[#12351A]">
+                      <span className="font-semibold text-[#12351A]">
                         {row.crop}
                       </span>
                       <div className="text-center">
-                        <p className="font-bold">{row.price}</p>
-                        <p className="text-[10px] text-[#52715A]">{row.unit}</p>
+                        <p className="font-bold text-[#12351A]">{row.price}</p>
+                        <p className="text-xs text-[#52715A]">{row.unit}</p>
                       </div>
                       <div className="flex justify-end">
                         <span
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${changeBg(
+                          className={`rounded-full px-2.5 py-1 text-xs font-bold ${changeBg(
                             row.change
                           )} ${changeColor(row.change)}`}
                         >
@@ -951,14 +968,13 @@ export default function DashboardPage() {
                 </ul>
               </div>
 
-              <p className="mt-4 text-center text-[11px] text-[#52715A]">
-                Live Agmarknet prices will replace these placeholders when the
-                market API is connected.
+              <p className="mt-4 text-center text-xs text-[#52715A]">
+                Open Market Prices to search live AGMARKNET rates by state, district, and crop.
               </p>
 
               <button
                 onClick={() => router.push("/dashboard/market")}
-                className="mt-3 w-full rounded-xl border border-[#16591B]/20 bg-white/50 px-4 py-2.5 text-sm font-semibold text-[#16591B] transition hover:bg-[#16591B] hover:text-white focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
+                className="mt-4 min-h-[46px] w-full rounded-xl border border-[#16591B]/25 bg-white px-4 py-3 text-sm font-semibold text-[#16591B] transition hover:bg-[#16591B] hover:text-white focus:outline-none focus:ring-2 focus:ring-[#16591B]/40"
               >
                 View Full Market Prices
               </button>

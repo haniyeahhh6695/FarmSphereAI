@@ -28,6 +28,7 @@ const schemesRoutes = require("./routes/schemes");
 const calendarRoutes = require("./routes/calendar");
 const notificationsRoutes = require("./routes/notifications");
 const communityRoutes = require("./routes/community");
+const hubRoutes = require("./routes/hub");
 
 // ── Middleware ─────────────────────────────────────────────────────────────
 const { verifyAuth } = require("./middleware/auth");
@@ -103,6 +104,7 @@ function createApp(options = {}) {
   app.use("/api/calendar", verifyAuth, calendarRoutes);
   app.use("/api/notifications", verifyAuth, notificationsRoutes);
   app.use("/api/community", verifyAuth, communityRoutes);
+  app.use("/api/hub", verifyAuth, hubRoutes);
 
   // ── 404 handler ───────────────────────────────────────────────────────────
   app.use((_req, res) => {

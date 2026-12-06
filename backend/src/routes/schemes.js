@@ -4,19 +4,47 @@
 const express = require('express');
 const router = express.Router();
 const { verifyAuth } = require('../middleware/auth');
+const schemesService = require('../services/schemes.service');
+const farmerContextService = require('../services/farmer-context.service');
 
 // GET /api/schemes — list all active schemes (public)
 router.get('/', async (req, res) => {
-  // TODO: filter by ?state=&crop=&language=
-  // TODO: translate to requested language via Gemini if not 'en'
-  res.status(501).json({ message: 'Not implemented yet' });
+  try {
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : null;
+    const crop = typeof req.query.crop === 'string' ? req.query.crop.trim() : null;
+    const language = typeof req.query.language === 'string' ? req.query.language.trim() : 'en';
+
+    const result = await schemesService.getAllSchemes(
+      language,
+      state,
+      crop,
+      req.app?.locals?.supabase || null
+    );
+    return res.json(result);
+  } catch (err) {
+    console.error('[SCHEMES LIST ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to retrieve government schemes.' });
+  }
 });
 
-// GET /api/schemes/recommended — AI-matched schemes for farmer (auth required)
+// GET /api/schemes/recommended — matched schemes for authenticated farmer
 router.get('/recommended', verifyAuth, async (req, res) => {
-  // TODO: call schemesService.getRecommendedSchemes(farmer_profile)
-  // TODO: use Gemini to match farmer's crops, state, land size against scheme eligibility
-  res.status(501).json({ message: 'Not implemented yet' });
+  try {
+    const userId = req.user?.id;
+    const profile = await farmerContextService.getFarmerProfile(userId);
+    const result = await schemesService.getRecommendedSchemes(
+      {
+        state: profile?.state || null,
+        primary_crops: profile?.primaryCrops || [],
+        language: req.user?.language || 'en',
+      },
+      req.app?.locals?.supabase || null
+    );
+    return res.json(result);
+  } catch (err) {
+    console.error('[SCHEMES RECOMMENDED ERROR]', err.message);
+    return res.status(500).json({ error: 'Failed to retrieve recommended schemes.' });
+  }
 });
 
 module.exports = router;

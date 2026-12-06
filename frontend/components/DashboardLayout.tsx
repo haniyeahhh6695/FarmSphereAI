@@ -9,11 +9,11 @@ import {
   BookOpen,
   Calendar,
   CloudSun,
+  Compass,
   Home,
   LogOut,
   MapPin,
   Menu,
-  MessageCircle,
   Mic,
   MicOff,
   RefreshCw,
@@ -34,7 +34,7 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { name: "Dashboard", icon: Home, href: "/dashboard" },
-  { name: "AI Assistant", icon: MessageCircle, href: "/dashboard/ai" },
+  { name: "Information Hub", icon: Compass, href: "/dashboard/hub" },
   { name: "My Farm", icon: Sprout, href: "/dashboard/farm" },
   { name: "Crop Calendar", icon: Calendar, href: "/dashboard/crop-calendar" },
   { name: "Weather", icon: CloudSun, href: "/dashboard/weather" },
@@ -303,7 +303,7 @@ export default function DashboardLayout({
             if (onVoiceClick) {
               onVoiceClick(finalText);
             } else {
-              router.push(`/dashboard/ai?q=${encodeURIComponent(finalText)}`);
+              router.push(`/dashboard/hub?q=${encodeURIComponent(finalText)}`);
             }
             setTimeout(() => {
               setRecognitionStatus("idle");
@@ -355,36 +355,43 @@ export default function DashboardLayout({
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col overflow-y-auto bg-[#16591B] p-6 text-white transition-transform duration-300 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col overflow-y-auto bg-[#16591B] p-5 text-white transition-transform duration-300 lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Mobile Header / Close */}
-        <div className="mb-4 flex items-center justify-between lg:hidden">
-          <div className="flex items-center gap-2 text-lg font-bold">
-            <Sprout size={20} /> FarmSphere
-          </div>
-          <button onClick={() => setSidebarOpen(false)} aria-label="Close sidebar">
+        {/* Brand Header */}
+        <div className="mb-5 flex items-center justify-between px-1">
+          <Link href="/dashboard" className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white">
+              <Sprout size={20} />
+            </span>
+            <span>FarmSphere</span>
+          </Link>
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-white/80 transition hover:bg-white/10 hover:text-white lg:hidden"
+            aria-label="Close sidebar"
+          >
             <X size={20} />
           </button>
         </div>
 
         {/* Farmer profile chip */}
-        <div className="mt-2 flex items-center gap-3 rounded-2xl bg-white/10 px-4 py-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1DE527] text-sm font-bold text-[#12351A]">
+        <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/10 px-3.5 py-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1DE527] text-sm font-bold text-[#12351A]">
             {farmerName.charAt(0)}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{farmerName}</p>
-            <p className="flex items-center gap-1 truncate text-[11px] text-white/55">
-              <MapPin size={10} />
+            <p className="truncate text-sm font-semibold text-white">{farmerName}</p>
+            <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-white/80">
+              <MapPin size={12} className="shrink-0" />
               {farmerDistrict ? `${farmerDistrict}${farmerState ? `, ${farmerState}` : ""}` : "Location Pending"}
             </p>
           </div>
         </div>
 
         {/* Primary nav */}
-        <nav className="mt-6 space-y-1" aria-label="Primary navigation">
+        <nav className="mt-5 space-y-1" aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -395,22 +402,20 @@ export default function DashboardLayout({
                   setSidebarOpen(false);
                   router.push(item.href);
                 }}
-                className={`group flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-white/40 ${
+                className={`group flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-white/50 ${
                   isActive
-                    ? "bg-white/15 text-white"
-                    : "text-white/65 hover:bg-white/10 hover:text-white"
+                    ? "bg-white/20 font-semibold text-white shadow-sm"
+                    : "font-medium text-white/80 hover:bg-white/10 hover:text-white"
                 }`}
                 aria-current={isActive ? "page" : undefined}
               >
                 <Icon
-                  size={17}
-                  className={`shrink-0 transition-transform duration-150 ${
-                    isActive ? "" : "group-hover:scale-110"
-                  }`}
+                  size={18}
+                  className="shrink-0"
                 />
                 <span className="truncate">{item.name}</span>
                 {item.badge ? (
-                  <span className="ml-auto flex h-5 w-5 items-center justify-center rounded-full bg-[#F93E3E] text-[10px] font-bold">
+                  <span className="ml-auto flex h-5 w-5 items-center justify-center rounded-full bg-[#F93E3E] text-[11px] font-bold text-white">
                     {item.badge}
                   </span>
                 ) : null}
@@ -420,7 +425,7 @@ export default function DashboardLayout({
         </nav>
 
         {/* Bottom nav */}
-        <div className="mt-auto space-y-1 border-t border-white/10 pt-4">
+        <div className="mt-auto space-y-1 border-t border-white/15 pt-4">
           {BOTTOM_NAV.map((item) => {
             const Icon = item.icon;
             const isLogout = item.name === "Logout";
@@ -436,13 +441,13 @@ export default function DashboardLayout({
                     router.push(item.href);
                   }
                 }}
-                className={`group flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium transition-all focus:outline-none focus:ring-2 focus:ring-white/40 ${
+                className={`group flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-white/50 ${
                   isActive
-                    ? "bg-white/15 text-white"
-                    : "text-white/60 hover:bg-white/10 hover:text-white"
+                    ? "bg-white/20 font-semibold text-white shadow-sm"
+                    : "font-medium text-white/80 hover:bg-white/10 hover:text-white"
                 }`}
               >
-                <Icon size={17} className="shrink-0 transition-transform group-hover:scale-110" />
+                <Icon size={18} className="shrink-0" />
                 {item.name}
               </button>
             );
@@ -453,32 +458,34 @@ export default function DashboardLayout({
       {/* Main content */}
       <section className="min-h-screen lg:ml-64">
         {/* Top bar */}
-        <header className="sticky top-0 z-20 border-b border-[#16591B]/10 bg-white/50 backdrop-blur-xl">
-          <div className="flex items-center justify-between px-6 py-4 lg:px-10">
+        <header className="sticky top-0 z-20 border-b border-[#16591B]/10 bg-white/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="rounded-xl bg-white/70 p-2 text-[#16591B] shadow-sm focus:outline-none lg:hidden"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#16591B]/15 bg-[#F2F2E7] text-[#16591B] transition hover:bg-[#16591B]/10 focus:outline-none focus:ring-2 focus:ring-[#16591B]/30 lg:hidden"
                 aria-label="Open sidebar menu"
               >
                 <Menu size={20} />
               </button>
               <div>
-                <p className="text-xs text-[#52715A]">{greeting} 👋</p>
-                <h1 className="text-lg font-bold leading-tight">{pageTitle}</h1>
+                <p className="text-xs font-medium text-[#52715A]">{greeting}</p>
+                <h1 className="text-lg font-bold leading-snug tracking-tight text-[#12351A] sm:text-xl">
+                  {pageTitle}
+                </h1>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               {/* Notification bell */}
               <Link
                 href="/dashboard/notifications"
-                className="relative rounded-xl bg-white/70 p-2.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
+                className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-[#16591B]/12 bg-white text-[#16591B] shadow-sm transition hover:border-[#16591B]/30 hover:bg-[#F2F2E7]/60 focus:outline-none focus:ring-2 focus:ring-[#16591B]/30"
                 aria-label="Notifications"
               >
-                <Bell size={19} className="text-[#16591B]" />
+                <Bell size={20} />
                 <span
-                  className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#F93E3E] text-[9px] font-bold text-white"
+                  className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#F93E3E] text-[10px] font-bold text-white"
                   aria-hidden="true"
                 >
                   2
@@ -488,14 +495,14 @@ export default function DashboardLayout({
               {/* Header Microphone / Voice button */}
               <button
                 onClick={handleVoiceAssistant}
-                className={`relative rounded-xl p-2.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#1DE527] ${
+                className={`relative flex h-11 w-11 items-center justify-center rounded-xl border shadow-sm transition focus:outline-none focus:ring-2 focus:ring-[#16591B]/30 ${
                   recognitionStatus === "listening"
-                    ? "bg-[#F93E3E] text-white animate-pulse ring-2 ring-[#F93E3E]/40"
+                    ? "animate-pulse border-[#F93E3E] bg-[#F93E3E] text-white ring-2 ring-[#F93E3E]/30"
                     : recognitionStatus === "processing"
-                    ? "bg-[#1DE527] text-[#12351A]"
+                    ? "border-[#1DE527] bg-[#1DE527] text-[#12351A]"
                     : recognitionStatus === "error"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-white/70 text-[#16591B]"
+                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                    : "border-[#16591B]/12 bg-white text-[#16591B] hover:border-[#16591B]/30 hover:bg-[#F2F2E7]/60"
                 }`}
                 aria-label="Voice assistant"
                 title={
@@ -507,11 +514,11 @@ export default function DashboardLayout({
                 }
               >
                 {recognitionStatus === "listening" ? (
-                  <MicOff size={19} />
+                  <MicOff size={20} />
                 ) : recognitionStatus === "processing" ? (
-                  <RefreshCw size={19} className="animate-spin" />
+                  <RefreshCw size={20} className="animate-spin" />
                 ) : (
-                  <Mic size={19} />
+                  <Mic size={20} />
                 )}
               </button>
             </div>
@@ -544,7 +551,7 @@ export default function DashboardLayout({
               {recognitionStatus === "processing" && (
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#16591B]">
                   <RefreshCw size={14} className="animate-spin" />
-                  <span>Processing: &quot;{finalTranscript || interimTranscript}&quot; ... sending to AI Assistant</span>
+                  <span>Processing: &quot;{finalTranscript || interimTranscript}&quot; ... opening Information Hub</span>
                 </div>
               )}
 
@@ -570,7 +577,7 @@ export default function DashboardLayout({
         </header>
 
         {/* Page body */}
-        <div className="p-5 lg:p-10">{children}</div>
+        <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</div>
       </section>
     </main>
   );
