@@ -1,13 +1,44 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Users, Star, CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import {
+  AlertCircle,
+  Award,
+  CheckCircle2,
+  ExternalLink,
+  Languages,
+  MapPin,
+  Phone,
+  RefreshCw,
+  Search,
+  Sprout,
+  Star,
+  UserCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import DashboardLayout from "../../../components/DashboardLayout";
+import SearchableSelect from "../../../components/SearchableSelect";
+import { supabase } from "../../../lib/supabase";
+import {
+  AGRICULTURAL_CROPS,
+  CONSULTANT_SPECIALIZATIONS,
+  INDIAN_STATES,
+  PREFERRED_LANGUAGES,
+  getDistrictsForState,
+  normalizeDistrictName,
+} from "../../../lib/agri-options";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
 type Consultant = {
   user_id: string;
   name: string;
+  qualification?: string | null;
+  state?: string | null;
+  district?: string | null;
   specializations: string[];
+  crop_expertise?: string[];
   languages: string[];
   experience_years: number;
   rating: number;
@@ -17,48 +48,215 @@ type Consultant = {
 };
 
 export default function ConsultantsPage() {
+  const [activeTab, setActiveTab] = useState<"directory" | "apply">("directory");
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [consultants, setConsultants] = useState<Consultant[]>([]);
   const [bookingMsg, setBookingMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function fetchConsultants() {
-      try {
-        const res = await fetch("http://localhost:5000/api/consultant/list");
-        const data = await res.json();
+  // Search & Filter State
+  const [filterState, setFilterState] = useState("");
+  const [filterDistrict, setFilterDistrict] = useState("");
+  const [filterSpec, setFilterSpec] = useState("");
+  const [filterCrop, setFilterCrop] = useState("");
+  const [filterLang, setFilterLang] = useState("");
+  const [filterName, setFilterName] = useState("");
 
-        if (data.consultants && Array.isArray(data.consultants)) {
-          setConsultants(data.consultants);
-        }
-      } catch {
-        // Handle network fallback
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchConsultants();
+  // Consultant Application Form State
+  const [myApplication, setMyApplication] = useState<Consultant | null>(null);
+  const [appName, setAppName] = useState("");
+  const [appQual, setAppQual] = useState("");
+  const [appState, setAppState] = useState("");
+  const [appDistrict, setAppDistrict] = useState("");
+  const [appSpec, setAppSpec] = useState("");
+  const [appCrop, setAppCrop] = useState("");
+  const [appLang, setAppLang] = useState("en");
+  const [appExp, setAppExp] = useState("");
+  const [appBio, setAppBio] = useState("");
+  const [applying, setApplying] = useState(false);
+  const [applyFeedback, setApplyFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const getAuthHeaders = useCallback(async (): Promise<Record<string, string> | null> => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.access_token) return null;
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    };
   }, []);
 
-  const handleBookAppointment = (c: Consultant) => {
-    setBookingMsg(`Appointment booking with ${c.name || 'Consultant'} initiated.`);
+  const fetchConsultants = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const headers = await getAuthHeaders();
+      if (!headers) {
+        setErrorMsg("Please sign in to browse verified agricultural consultants.");
+        setConsultants([]);
+        return;
+      }
+
+      const params = new URLSearchParams();
+      if (filterState) params.set("state", filterState);
+      if (filterDistrict) params.set("district", normalizeDistrictName(filterDistrict));
+      if (filterSpec) params.set("specialization", filterSpec);
+      if (filterCrop) params.set("crop", filterCrop);
+      if (filterLang) params.set("language", filterLang);
+      if (filterName.trim()) params.set("q", filterName.trim());
+
+      const res = await fetch(`${API_URL}/api/consultant/list?${params.toString()}`, {
+        headers,
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to load consultant directory.");
+      }
+
+      setConsultants(Array.isArray(data?.consultants) ? data.consultants : []);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Unable to load consultant directory."
+      );
+      setConsultants([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [filterCrop, filterDistrict, filterLang, filterName, filterSpec, filterState, getAuthHeaders]);
+
+  const fetchMyApplication = useCallback(async () => {
+    try {
+      const headers = await getAuthHeaders();
+      if (!headers) return;
+      const res = await fetch(`${API_URL}/api/consultant/me`, { headers });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.application) {
+        setMyApplication(data.application);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, [getAuthHeaders]);
+
+  useEffect(() => {
+    fetchConsultants();
+  }, [fetchConsultants]);
+
+  useEffect(() => {
+    if (activeTab === "apply") {
+      fetchMyApplication();
+    }
+  }, [activeTab, fetchMyApplication]);
+
+  const handleApplySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setApplyFeedback(null);
+    if (!appName.trim() || !appQual.trim() || !appState || !appDistrict || !appSpec) {
+      setApplyFeedback({
+        type: "error",
+        message: "Full name, qualification, state, district, and specialization are required.",
+      });
+      return;
+    }
+
+    setApplying(true);
+    try {
+      const headers = await getAuthHeaders();
+      if (!headers) {
+        throw new Error("Please sign in to submit a consultant application.");
+      }
+
+      const res = await fetch(`${API_URL}/api/consultant/apply`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          name: appName.trim(),
+          qualification: appQual.trim(),
+          state: appState,
+          district: normalizeDistrictName(appDistrict),
+          specializations: [appSpec],
+          crop_expertise: appCrop ? [appCrop] : [],
+          languages: [appLang || "en"],
+          experience_years: Number(appExp) || 0,
+          bio: appBio.trim(),
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to submit application.");
+      }
+
+      setMyApplication(data.application);
+      setApplyFeedback({
+        type: "success",
+        message:
+          data.message ||
+          "Application submitted. It remains pending until verified by an administrator.",
+      });
+    } catch (err) {
+      setApplyFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "Application failed.",
+      });
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const clearAllFilters = () => {
+    setFilterState("");
+    setFilterDistrict("");
+    setFilterSpec("");
+    setFilterCrop("");
+    setFilterLang("");
+    setFilterName("");
   };
 
   return (
     <DashboardLayout pageTitle="Agricultural Consultants">
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-6">
         {/* Banner */}
-        <div className="flex items-center justify-between rounded-[2rem] bg-[#16591B] p-6 text-white shadow-xl">
+        <div className="flex flex-col gap-4 rounded-2xl bg-[#16591B] p-6 text-white shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1DE527]">
-              <Users size={14} /> Expert Network
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9BE7A0]">
+              <Users size={15} /> Expert Network
             </div>
-            <h2 className="mt-1 text-2xl font-bold">Verified Agricultural Experts</h2>
-            <p className="mt-1 text-xs text-white/70">
-              Connect with certified agronomists, soil specialists, and crop protection consultants.
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight">
+              Verified Agricultural Experts
+            </h2>
+            <p className="mt-1 text-xs sm:text-sm text-white/80">
+              Search administrator-verified agronomists, soil specialists, and crop protection consultants.
             </p>
           </div>
-          <div className="hidden h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-[#1DE527] sm:flex">
-            <Users size={24} />
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("directory")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                activeTab === "directory"
+                  ? "bg-[#1DE527] text-[#12351A]"
+                  : "bg-white/15 text-white hover:bg-white/25"
+              }`}
+            >
+              <UserCheck size={14} /> Browse Directory
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("apply")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                activeTab === "apply"
+                  ? "bg-[#1DE527] text-[#12351A]"
+                  : "bg-white/15 text-white hover:bg-white/25"
+              }`}
+            >
+              <UserPlus size={14} /> Apply as Consultant
+            </button>
           </div>
         </div>
 
@@ -74,62 +272,395 @@ export default function ConsultantsPage() {
           </div>
         )}
 
-        {/* Consultants List */}
-        <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
-          <h3 className="mb-4 text-base font-bold text-[#12351A]">Available Agronomists</h3>
-
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 p-8 text-sm text-[#16591B]">
-              <RefreshCw size={18} className="animate-spin" /> Querying verified consultant database...
-            </div>
-          ) : consultants.length === 0 ? (
-            <div className="space-y-3 p-8 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-                <AlertCircle size={24} />
-              </div>
-              <h4 className="text-sm font-bold text-[#12351A]">No Verified Consultants Listed Yet</h4>
-              <p className="mx-auto max-w-md text-xs text-[#52715A]">
-                There are currently no verified agricultural consultants in the database for your district. Consultant applications are reviewed and verified manually by admin staff.
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {consultants.map((c) => (
-                <div key={c.user_id} className="space-y-3 rounded-2xl border border-white/80 bg-white/80 p-5 shadow-sm">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-bold text-[#12351A]">{c.name || "Agronomist"}</h4>
-                      <p className="text-xs text-[#52715A]">
-                        {c.experience_years ? `${c.experience_years} years experience` : "Certified Agronomist"}
-                      </p>
-                    </div>
-                    <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-700">
-                      <Star size={12} className="fill-amber-400 text-amber-400" />
-                      {c.rating || "5.0"} ({c.review_count || 0})
-                    </span>
-                  </div>
-
-                  {c.specializations && c.specializations.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {c.specializations.map((spec) => (
-                        <span key={spec} className="rounded-full bg-[#16591B]/10 px-2 py-0.5 text-[10px] font-semibold text-[#16591B]">
-                          {spec}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
+        {activeTab === "directory" ? (
+          <>
+            {/* Search & Filter Panel */}
+            <div className="rounded-2xl border border-[#16591B]/12 bg-white p-5 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[#12351A]">Filter Verified Consultants</h3>
+                {(filterState || filterDistrict || filterSpec || filterCrop || filterLang || filterName) && (
                   <button
-                    onClick={() => handleBookAppointment(c)}
-                    className="w-full rounded-xl bg-[#16591B] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#124716]"
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="text-xs font-semibold text-[#16591B] hover:underline"
                   >
-                    Book Consultation
+                    Clear all filters
                   </button>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <SearchableSelect
+                  id="consultant-filter-state"
+                  label="State"
+                  value={filterState}
+                  onChange={(val) => {
+                    setFilterState(val);
+                    setFilterDistrict("");
+                  }}
+                  options={INDIAN_STATES}
+                  placeholder="All States"
+                />
+                <SearchableSelect
+                  id="consultant-filter-district"
+                  label="District"
+                  value={filterDistrict}
+                  onChange={setFilterDistrict}
+                  options={getDistrictsForState(filterState)}
+                  disabled={!filterState}
+                  placeholder={filterState ? "All Districts in State" : "Select State first"}
+                />
+                <SearchableSelect
+                  id="consultant-filter-spec"
+                  label="Area of Specialization"
+                  value={filterSpec}
+                  onChange={setFilterSpec}
+                  options={CONSULTANT_SPECIALIZATIONS}
+                  placeholder="All Specializations"
+                />
+                <SearchableSelect
+                  id="consultant-filter-crop"
+                  label="Crop Expertise"
+                  value={filterCrop}
+                  onChange={setFilterCrop}
+                  options={AGRICULTURAL_CROPS}
+                  placeholder="All Crops"
+                />
+                <SearchableSelect
+                  id="consultant-filter-lang"
+                  label="Consultant Language"
+                  value={filterLang}
+                  onChange={setFilterLang}
+                  options={PREFERRED_LANGUAGES}
+                  placeholder="All Languages"
+                />
+                <div>
+                  <label
+                    htmlFor="consultant-filter-name"
+                    className="mb-1.5 block text-xs font-bold text-[#12351A]"
+                  >
+                    Consultant Name
+                  </label>
+                  <div className="flex items-center gap-2 rounded-xl border border-[#16591B]/20 bg-white/90 px-3 py-2.5">
+                    <Search size={15} className="text-[#52715A]" />
+                    <input
+                      id="consultant-filter-name"
+                      type="text"
+                      value={filterName}
+                      onChange={(e) => setFilterName(e.target.value)}
+                      placeholder="Search by name..."
+                      className="w-full bg-transparent text-sm text-[#12351A] outline-none placeholder:text-[#52715A]/70"
+                    />
+                  </div>
                 </div>
-              ))}
+              </div>
             </div>
-          )}
-        </div>
+
+            {/* Consultants List */}
+            <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-base font-bold text-[#12351A]">
+                  Verified Agronomists ({consultants.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={fetchConsultants}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#16591B] hover:underline disabled:opacity-50"
+                >
+                  <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
+                </button>
+              </div>
+
+              {loading ? (
+                <div className="flex items-center justify-center gap-2 p-8 text-sm text-[#16591B]">
+                  <RefreshCw size={18} className="animate-spin" /> Querying verified consultant database...
+                </div>
+              ) : errorMsg ? (
+                <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-xs text-red-700">
+                  <AlertCircle size={24} className="mx-auto mb-2 text-red-600" />
+                  <p className="font-bold">{errorMsg}</p>
+                </div>
+              ) : consultants.length === 0 ? (
+                <div className="space-y-4 rounded-2xl border border-[#16591B]/10 bg-[#F2F2E7]/50 p-6 text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+                    <AlertCircle size={24} />
+                  </div>
+                  <h4 className="text-sm font-bold text-[#12351A]">
+                    No Verified Consultants Found for This Selection
+                  </h4>
+                  <p className="mx-auto max-w-lg text-xs leading-relaxed text-[#52715A]">
+                    Only administrator-verified agricultural experts are listed here. You can clear filters or contact official Government of India agricultural extension services below:
+                  </p>
+
+                  <div className="mx-auto grid max-w-xl gap-3 text-left sm:grid-cols-2">
+                    <a
+                      href="https://kvk.icar.gov.in"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-start gap-3 rounded-xl border border-[#16591B]/15 bg-white p-3.5 transition hover:border-[#16591B]/40"
+                    >
+                      <ExternalLink size={16} className="mt-0.5 shrink-0 text-[#16591B]" />
+                      <div>
+                        <p className="text-xs font-bold text-[#12351A]">
+                          Krishi Vigyan Kendra (KVK) Directory
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#52715A]">
+                          Official ICAR district agricultural science centers
+                        </p>
+                      </div>
+                    </a>
+                    <div className="flex items-start gap-3 rounded-xl border border-[#16591B]/15 bg-white p-3.5">
+                      <Phone size={16} className="mt-0.5 shrink-0 text-[#16591B]" />
+                      <div>
+                        <p className="text-xs font-bold text-[#12351A]">
+                          Kisan Call Centre (Toll-Free)
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-semibold text-[#16591B]">
+                          1800-180-1551 (6 AM – 10 PM)
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {consultants.map((c) => (
+                    <div
+                      key={c.user_id}
+                      className="flex flex-col justify-between space-y-3 rounded-2xl border border-[#16591B]/15 bg-white p-5 shadow-sm"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h4 className="font-bold text-[#12351A]">{c.name}</h4>
+                            {c.qualification && (
+                              <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-[#16591B]">
+                                <Award size={12} /> {c.qualification}
+                              </p>
+                            )}
+                            <p className="mt-0.5 text-xs text-[#52715A]">
+                              {c.experience_years
+                                ? `${c.experience_years} years experience`
+                                : "Verified Agricultural Consultant"}
+                            </p>
+                          </div>
+                          <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700">
+                            <Star size={12} className="fill-amber-400 text-amber-400" />
+                            {c.rating || "0.0"} ({c.review_count || 0})
+                          </span>
+                        </div>
+
+                        {(c.district || c.state) && (
+                          <p className="flex items-center gap-1.5 text-xs text-[#52715A]">
+                            <MapPin size={13} className="text-[#16591B]" />
+                            {[c.district, c.state].filter(Boolean).join(", ")}
+                          </p>
+                        )}
+
+                        {c.specializations && c.specializations.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {c.specializations.map((spec) => (
+                              <span
+                                key={spec}
+                                className="rounded-full bg-[#16591B]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#16591B]"
+                              >
+                                {spec}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {c.crop_expertise && c.crop_expertise.length > 0 && (
+                          <p className="flex items-center gap-1.5 text-xs text-[#52715A]">
+                            <Sprout size={13} className="text-[#16591B]" />
+                            Crops: {c.crop_expertise.join(", ")}
+                          </p>
+                        )}
+
+                        {c.languages && c.languages.length > 0 && (
+                          <p className="flex items-center gap-1.5 text-xs text-[#52715A]">
+                            <Languages size={13} className="text-[#16591B]" />
+                            Languages: {c.languages.join(", ")}
+                          </p>
+                        )}
+
+                        {c.bio && (
+                          <p className="text-xs leading-relaxed text-[#52715A]">{c.bio}</p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBookingMsg(
+                            `Consultation request noted for ${c.name}.`
+                          )
+                        }
+                        className="w-full rounded-xl bg-[#16591B] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#124716]"
+                      >
+                        Request Consultation
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          /* Apply as Consultant Tab */
+          <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
+            <h3 className="text-lg font-bold text-[#12351A]">
+              Apply as an Agricultural Consultant
+            </h3>
+            <p className="mt-1 text-xs text-[#52715A]">
+              Applications are reviewed by FarmSphere administrators before appearing in the public directory.
+            </p>
+
+            {myApplication && (
+              <div className="mt-4 rounded-xl border border-[#16591B]/20 bg-[#F2F2E7] p-4 text-xs">
+                <p className="font-bold text-[#12351A]">
+                  Current Application Status:{" "}
+                  <span className="uppercase text-[#16591B]">
+                    {myApplication.verification_status}
+                  </span>
+                </p>
+                <p className="mt-1 text-[#52715A]">
+                  Applicant: {myApplication.name}
+                </p>
+              </div>
+            )}
+
+            {applyFeedback && (
+              <div
+                role="alert"
+                className={`mt-4 rounded-xl border p-3.5 text-xs font-medium ${
+                  applyFeedback.type === "error"
+                    ? "border-red-200 bg-red-50 text-red-700"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                }`}
+              >
+                {applyFeedback.message}
+              </div>
+            )}
+
+            <form onSubmit={handleApplySubmit} className="mt-5 space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-[#12351A]">
+                    Full Name <span className="text-[#F93E3E]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={appName}
+                    onChange={(e) => setAppName(e.target.value)}
+                    placeholder="e.g. Dr. Ananya Kulkarni"
+                    className="w-full rounded-xl border border-[#16591B]/20 px-3.5 py-2.5 text-sm outline-none focus:border-[#16591B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-[#12351A]">
+                    Qualification <span className="text-[#F93E3E]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={appQual}
+                    onChange={(e) => setAppQual(e.target.value)}
+                    placeholder="e.g. M.Sc. Agriculture (Plant Pathology)"
+                    className="w-full rounded-xl border border-[#16591B]/20 px-3.5 py-2.5 text-sm outline-none focus:border-[#16591B]"
+                  />
+                </div>
+
+                <SearchableSelect
+                  id="apply-state"
+                  label="State"
+                  required
+                  value={appState}
+                  onChange={(val) => {
+                    setAppState(val);
+                    setAppDistrict("");
+                  }}
+                  options={INDIAN_STATES}
+                  placeholder="Select State"
+                />
+                <SearchableSelect
+                  id="apply-district"
+                  label="District"
+                  required
+                  value={appDistrict}
+                  onChange={setAppDistrict}
+                  options={getDistrictsForState(appState)}
+                  disabled={!appState}
+                  placeholder={appState ? "Select District" : "Select State first"}
+                />
+
+                <SearchableSelect
+                  id="apply-spec"
+                  label="Primary Specialization"
+                  required
+                  value={appSpec}
+                  onChange={setAppSpec}
+                  options={CONSULTANT_SPECIALIZATIONS}
+                  placeholder="Select Specialization"
+                />
+                <SearchableSelect
+                  id="apply-crop"
+                  label="Crop Expertise (Optional)"
+                  value={appCrop}
+                  onChange={setAppCrop}
+                  options={AGRICULTURAL_CROPS}
+                  placeholder="Select Primary Crop"
+                />
+
+                <SearchableSelect
+                  id="apply-lang"
+                  label="Consultation Language"
+                  value={appLang}
+                  onChange={(val) => setAppLang(val || "en")}
+                  options={PREFERRED_LANGUAGES}
+                  placeholder="Select Language"
+                />
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-[#12351A]">
+                    Years of Experience
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="70"
+                    value={appExp}
+                    onChange={(e) => setAppExp(e.target.value)}
+                    placeholder="e.g. 8"
+                    className="w-full rounded-xl border border-[#16591B]/20 px-3.5 py-2.5 text-sm outline-none focus:border-[#16591B]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#12351A]">
+                  Professional Bio &amp; Advisory Background
+                </label>
+                <textarea
+                  rows={3}
+                  value={appBio}
+                  onChange={(e) => setAppBio(e.target.value)}
+                  placeholder="Describe your agricultural advisory experience..."
+                  className="w-full rounded-xl border border-[#16591B]/20 px-3.5 py-2.5 text-sm outline-none focus:border-[#16591B]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={applying}
+                className="rounded-xl bg-[#16591B] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#124716] disabled:opacity-50"
+              >
+                {applying ? "Submitting Application..." : "Submit Application for Verification"}
+              </button>
+            </form>
+          </div>
+        )}
       </div>
     </DashboardLayout>
   );

@@ -22,8 +22,8 @@ const HUB_TOPICS = [
     description: 'Current conditions, 7-day forecast, rainfall outlook, and farm advisories.',
     dedicatedPath: '/dashboard/weather',
     fields: [
-      { name: 'district', label: 'District', type: 'text', required: false, placeholder: 'e.g. Pune' },
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Maharashtra' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
       {
         name: 'days',
         label: 'Forecast Window',
@@ -44,9 +44,9 @@ const HUB_TOPICS = [
     description: 'Latest AGMARKNET modal, min, and max prices across nearby mandis.',
     dedicatedPath: '/dashboard/market',
     fields: [
-      { name: 'commodity', label: 'Crop / Commodity', type: 'text', required: true, placeholder: 'e.g. Tomato, Onion, Wheat' },
-      { name: 'district', label: 'District', type: 'text', required: false, placeholder: 'e.g. Pune' },
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Maharashtra' },
+      { name: 'commodity', label: 'Crop / Commodity', type: 'crop', required: true, placeholder: 'Select Crop / Commodity' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
     ],
   },
   {
@@ -56,7 +56,7 @@ const HUB_TOPICS = [
     description: 'Guided symptom check and ICAR / KVK-backed prevention and management guidance.',
     dedicatedPath: null,
     fields: [
-      { name: 'crop', label: 'Crop Name', type: 'text', required: true, placeholder: 'e.g. Tomato, Paddy, Cotton' },
+      { name: 'crop', label: 'Crop Name', type: 'crop', required: true, placeholder: 'Select Crop' },
       {
         name: 'growthStage',
         label: 'Growth Stage',
@@ -69,8 +69,8 @@ const HUB_TOPICS = [
           { value: 'maturity', label: 'Maturity / Pre-harvest' },
         ],
       },
-      { name: 'district', label: 'District', type: 'text', required: false, placeholder: 'e.g. Nashik' },
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Maharashtra' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
       { name: 'symptoms', label: 'Observed Symptoms', type: 'textarea', required: true, placeholder: 'e.g. Yellowing curled leaves, brown spots on lower leaves, whiteflies under leaves' },
     ],
   },
@@ -81,25 +81,26 @@ const HUB_TOPICS = [
     description: 'Soil test interpretation, pH guidance, and crop-stage nutrient planning.',
     dedicatedPath: null,
     fields: [
-      { name: 'crop', label: 'Target Crop', type: 'text', required: true, placeholder: 'e.g. Wheat, Tomato, Sugarcane' },
+      { name: 'crop', label: 'Target Crop', type: 'crop', required: true, placeholder: 'Select Target Crop' },
       {
         name: 'soilType',
         label: 'Soil Type',
         type: 'select',
         required: false,
         options: [
-          { value: 'black_cotton', label: 'Black Cotton (Regur)' },
-          { value: 'alluvial', label: 'Alluvial' },
-          { value: 'red_loam', label: 'Red Loam' },
-          { value: 'sandy_loam', label: 'Sandy Loam' },
-          { value: 'clay', label: 'Clayey' },
-          { value: 'unknown', label: 'Not Sure' },
+          { value: 'Black Soil (Regur)', label: 'Black Soil (Regur)' },
+          { value: 'Alluvial Soil', label: 'Alluvial Soil' },
+          { value: 'Red & Yellow Soil', label: 'Red & Yellow Soil' },
+          { value: 'Laterite Soil', label: 'Laterite Soil' },
+          { value: 'Clayey Soil', label: 'Clayey Soil' },
+          { value: 'Sandy Loam Soil', label: 'Sandy Loam Soil' },
+          { value: 'Unknown / Not Tested', label: 'Not Sure / Not Tested' },
         ],
       },
       { name: 'soilPh', label: 'Soil pH (if tested)', type: 'text', required: false, placeholder: 'e.g. 6.8 (leave blank if untested)' },
       { name: 'npkStatus', label: 'Soil Test N-P-K / Organic Carbon (optional)', type: 'text', required: false, placeholder: 'e.g. Low N, Medium P, High K' },
-      { name: 'district', label: 'District', type: 'text', required: false, placeholder: 'e.g. Karnal' },
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Haryana' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
     ],
   },
   {
@@ -109,7 +110,7 @@ const HUB_TOPICS = [
     description: 'Sowing and harvesting windows, seasonal plans, and upcoming farm tasks.',
     dedicatedPath: '/dashboard/crop-calendar',
     fields: [
-      { name: 'crop', label: 'Crop Name', type: 'text', required: false, placeholder: 'e.g. Tomato, Soybean, Wheat' },
+      { name: 'crop', label: 'Crop Name', type: 'crop', required: false, placeholder: 'Select Crop' },
       {
         name: 'season',
         label: 'Season',
@@ -121,8 +122,8 @@ const HUB_TOPICS = [
           { value: 'zaid', label: 'Zaid (Summer)' },
         ],
       },
-      { name: 'district', label: 'District', type: 'text', required: false, placeholder: 'e.g. Pune' },
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Maharashtra' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
     ],
   },
   {
@@ -132,7 +133,7 @@ const HUB_TOPICS = [
     description: 'Weather-aware irrigation scheduling, moisture conservation, and drip guidance.',
     dedicatedPath: null,
     fields: [
-      { name: 'crop', label: 'Crop Name', type: 'text', required: true, placeholder: 'e.g. Tomato, Sugarcane, Cotton' },
+      { name: 'crop', label: 'Crop Name', type: 'crop', required: true, placeholder: 'Select Crop' },
       {
         name: 'growthStage',
         label: 'Growth Stage',
@@ -157,8 +158,8 @@ const HUB_TOPICS = [
           { value: 'rainfed', label: 'Rainfed' },
         ],
       },
-      { name: 'district', label: 'District', type: 'text', required: false, placeholder: 'e.g. Pune' },
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Maharashtra' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
     ],
   },
   {
@@ -168,9 +169,10 @@ const HUB_TOPICS = [
     description: 'Official central and state schemes, eligibility criteria, documents, and links.',
     dedicatedPath: null,
     fields: [
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Maharashtra, Karnataka' },
-      { name: 'crop', label: 'Primary Crop (optional)', type: 'text', required: false, placeholder: 'e.g. Paddy, Horticulture' },
-      { name: 'category', label: 'Need / Focus (optional)', type: 'text', required: false, placeholder: 'e.g. insurance, irrigation, credit, subsidy' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
+      { name: 'crop', label: 'Primary Crop (optional)', type: 'crop', required: false, placeholder: 'Select Primary Crop' },
+      { name: 'category', label: 'Need / Focus (optional)', type: 'focus', required: false, placeholder: 'Select Need / Focus' },
     ],
   },
   {
@@ -180,8 +182,8 @@ const HUB_TOPICS = [
     description: 'Source-backed sowing, spacing, weed control, and integrated crop management.',
     dedicatedPath: null,
     fields: [
-      { name: 'crop', label: 'Crop Name', type: 'text', required: true, placeholder: 'e.g. Wheat, Tomato, Groundnut' },
-      { name: 'state', label: 'State / Region', type: 'text', required: false, placeholder: 'e.g. Madhya Pradesh' },
+      { name: 'crop', label: 'Crop Name', type: 'crop', required: true, placeholder: 'Select Crop' },
+      { name: 'state', label: 'State / Region', type: 'state', required: false, placeholder: 'Select State' },
       {
         name: 'focusArea',
         label: 'Focus Area',
@@ -203,9 +205,9 @@ const HUB_TOPICS = [
     description: 'Maturity signs, safe harvesting timing, drying, and post-harvest storage.',
     dedicatedPath: null,
     fields: [
-      { name: 'crop', label: 'Crop Name', type: 'text', required: true, placeholder: 'e.g. Wheat, Onion, Tomato, Paddy' },
-      { name: 'district', label: 'District', type: 'text', required: false, placeholder: 'e.g. Nashik' },
-      { name: 'state', label: 'State', type: 'text', required: false, placeholder: 'e.g. Maharashtra' },
+      { name: 'crop', label: 'Crop Name', type: 'crop', required: true, placeholder: 'Select Crop' },
+      { name: 'state', label: 'State', type: 'state', required: false, placeholder: 'Select State' },
+      { name: 'district', label: 'District', type: 'district', required: false, placeholder: 'Select District' },
       {
         name: 'storageGoal',
         label: 'Post-Harvest Plan',

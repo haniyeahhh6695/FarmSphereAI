@@ -17,6 +17,9 @@ const queryClassifier = require('../ai/query-classifier.service');
 const schemesService = require('../schemes.service');
 const farmerContextService = require('../farmer-context.service');
 const { aiService: defaultAiService } = require('../ai/ai.service');
+const lgdMaster = require('../location/lgd-master.service');
+const panIndiaKnowledge = require('./pan-india-knowledge.service');
+const imdService = require('../imd.service');
 
 const VALID_LANG_CODES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
 
@@ -142,6 +145,15 @@ async function generateReport({
     }
   }
 
+  if (cleanInputs.district || cleanInputs.state) {
+    const resolvedLoc = lgdMaster.resolveLocationMaster({
+      state: cleanInputs.state,
+      district: cleanInputs.district,
+    });
+    if (resolvedLoc.state) cleanInputs.state = resolvedLoc.state;
+    if (resolvedLoc.district) cleanInputs.district = resolvedLoc.district;
+  }
+
   const missingFields = validateTopicInputs(topic, cleanInputs);
   if (missingFields.length > 0) {
     const err = new Error(`Please provide required information: ${missingFields.join(', ')}.`);
@@ -155,12 +167,18 @@ async function generateReport({
   // ── Topic-Specific Data Retrieval ────────────────────────────────────────
   if (topic.id === 'weather') {
     const days = Number(cleanInputs.days) === 3 ? 3 : 7;
-    const weather = await aiTools.getWeatherForecast({
-      district: cleanInputs.district,
-      state: cleanInputs.state,
-      userId,
-      days,
-    });
+    const [weather, imdStatus] = await Promise.all([
+      aiTools.getWeatherForecast({
+        district: cleanInputs.district,
+        state: cleanInputs.state,
+        userId,
+        days,
+      }),
+      imdService.getImdDistrictAdvisory({
+        state: cleanInputs.state,
+        district: cleanInputs.district,
+      }),
+    ]);
 
     if (!weather.available) {
       reportBody = {
@@ -174,16 +192,45 @@ async function generateReport({
         sources: [{ name: 'Open-Meteo Weather API', url: 'https://open-meteo.com', status: 'unavailable' }],
       };
     } else {
-      const dailyRows = (weather.daily || []).map((d) => ({
-        date: d.date,
-        condition: d.condition || 'N/A',
-        tempRange: `${d.temperature_min ?? '--'}°C – ${d.temperature_max ?? '--'}°C`,
-        rain: `${d.precipitation_sum ?? 0} mm (${d.precipitation_probability ?? 0}%)`,
-      }));
+      let hasMissingTemp = false;
+      const dailyRows = (weather.daily || []).map((d) => {
+        const minTemp = d.temp_min ?? d.temperature_min;
+        const maxTemp = d.temp_max ?? d.temperature_max;
+        const hasMin = minTemp !== undefined && minTemp !== null && !Number.isNaN(Number(minTemp));
+        const hasMax = maxTemp !== undefined && maxTemp !== null && !Number.isNaN(Number(maxTemp));
+
+        let tempRange;
+        if (hasMin && hasMax) {
+          tempRange = `${minTemp}°C – ${maxTemp}°C`;
+        } else if (hasMin) {
+          tempRange = `Min ${minTemp}°C (Max unavailable)`;
+          hasMissingTemp = true;
+        } else if (hasMax) {
+          tempRange = `Max ${maxTemp}°C (Min unavailable)`;
+          hasMissingTemp = true;
+        } else {
+          tempRange = 'Temperature unavailable';
+          hasMissingTemp = true;
+        }
+
+        return {
+          date: d.date,
+          condition: d.condition || 'N/A',
+          tempRange,
+          rain: `${d.precipitation_sum ?? 0} mm (${d.precipitation_probability ?? 0}%)`,
+        };
+      });
+
+      const curTemp = weather.current?.temperature ?? weather.temperature;
+      const curCond = weather.current?.condition ?? weather.condition ?? 'N/A';
+      const curHum = weather.current?.humidity ?? weather.humidity;
+      const curWind = weather.current?.wind_speed ?? weather.wind_speed;
 
       reportBody = {
         title: `Weather & Alerts: ${weather.location}`,
-        summary: `Current conditions in ${weather.location}: ${weather.temperature ?? '--'}°C, ${weather.condition || 'N/A'}, Humidity ${weather.humidity ?? '--'}%, Wind ${weather.wind_speed ?? '--'} km/h.`,
+        summary: `Current conditions in ${weather.location}: ${
+          curTemp !== undefined && curTemp !== null ? `${curTemp}°C` : 'Temperature unavailable'
+        }, ${curCond}, Humidity ${curHum ?? '--'}%, Wind ${curWind ?? '--'} km/h.`,
         sections: [
           {
             heading: 'Field Weather Advisory',
@@ -201,8 +248,10 @@ async function generateReport({
           },
         ],
         cautions: [],
-        assumptions: [`Location: ${weather.location} (${weather.location_source || 'resolved'})`],
-        missingData: [],
+        assumptions: [`Location: ${weather.location} (${weather.locationSource || weather.location_source || 'resolved'})`],
+        missingData: hasMissingTemp
+          ? ['One or more daily temperature values were not returned by the weather provider.']
+          : [],
         sources: [
           {
             name: 'Open-Meteo Weather API',
@@ -210,6 +259,12 @@ async function generateReport({
             attribution: weather.attribution || 'Weather data by Open-Meteo.com (CC BY 4.0)',
             fetchedAt: weather.fetched_at,
             status: 'live',
+          },
+          {
+            name: 'India Meteorological Department (IMD Agromet)',
+            url: imdStatus.sourceUrl,
+            status: imdStatus.status,
+            note: imdStatus.message,
           },
         ],
       };
@@ -345,44 +400,95 @@ async function generateReport({
       targetLang,
       cleanInputs.state || null,
       cleanInputs.crop || null,
-      supabaseClient
+      supabaseClient,
+      {
+        district: cleanInputs.district || null,
+        category: cleanInputs.category || null,
+      }
     );
 
     const sections = [];
+    const tables = [];
+    const sources = [];
+
     if (schemesData.schemes.length > 0) {
-      sections.push({
-        heading: 'Active Database Schemes',
-        items: schemesData.schemes.map(
-          (s) => `${s.title}${s.benefit_amount ? ` — Benefit: ${s.benefit_amount}` : ''}${s.deadline ? ` (Deadline: ${s.deadline})` : ''}${s.scheme_url ? ` | Official link: ${s.scheme_url}` : ''}`
-        ),
+      tables.push({
+        title: 'Matching Government Schemes',
+        columns: ['Scheme Name', 'Benefits / Support', 'Who May Qualify', 'Official Portal', 'Last Verified'],
+        rows: schemesData.schemes.map((s) => [
+          s.title,
+          s.benefit_amount || s.description || 'See official portal',
+          s.eligibility || 'Subject to official department norms',
+          s.scheme_url || s.source_url || '--',
+          s.last_verified_date || '--',
+        ]),
       });
+
+      for (const s of schemesData.schemes) {
+        const items = [
+          s.description,
+          s.benefit_amount ? `What it offers: ${s.benefit_amount}` : null,
+          s.eligibility ? `Who may qualify: ${s.eligibility}` : null,
+          Array.isArray(s.application_steps) && s.application_steps.length > 0
+            ? `How to apply: ${s.application_steps.join(' → ')}`
+            : null,
+          Array.isArray(s.required_documents) && s.required_documents.length > 0
+            ? `Required documents: ${s.required_documents.join(', ')}`
+            : null,
+          s.scheme_url ? `Official application portal: ${s.scheme_url}` : null,
+          s.last_verified_date ? `Information last verified: ${s.last_verified_date}` : null,
+        ].filter(Boolean);
+
+        sections.push({
+          heading: s.title,
+          items,
+        });
+
+        sources.push({
+          name: s.source_name || s.title,
+          url: s.source_url || s.scheme_url,
+          fetchedAt: s.last_verified_date,
+          status: s.record_origin === 'database' ? 'live' : 'reference',
+        });
+      }
     } else {
-      sections.push({
-        heading: 'Official Government Portals Directory',
-        items: schemesData.officialPortals.map(
-          (p) => `${p.title}: ${p.description} Official URL: ${p.scheme_url}`
-        ),
+      sources.push({
+        name: 'FarmSphere Government Schemes Registry',
+        status: 'empty',
       });
     }
 
+    const filterDesc = [
+      cleanInputs.state,
+      cleanInputs.district,
+      cleanInputs.crop,
+      cleanInputs.category,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
     reportBody = {
-      title: `Government Schemes & Subsidies${cleanInputs.state ? `: ${cleanInputs.state}` : ''}`,
+      title: `Government Schemes & Subsidies${filterDesc ? `: ${filterDesc}` : ''}`,
       summary:
         schemesData.schemes.length > 0
-          ? `Found ${schemesData.schemes.length} active government scheme record(s) matching your criteria.`
-          : 'No state-specific scheme records are currently populated in the database; showing verified central government portals for direct verification.',
+          ? `${schemesData.stateCoverageNotice ? `${schemesData.stateCoverageNotice} ` : ''}Found ${schemesData.schemes.length} verified scheme(s) matching ${filterDesc || 'your farm criteria'}.`
+          : `${schemesData.stateCoverageNotice || `No matching verified scheme records are available for ${filterDesc || 'this selection'}.`} Try broadening your crop or focus filter.`,
       sections,
-      tables: [],
+      tables,
       cautions: [schemesData.disclaimer],
       assumptions: [
-        cleanInputs.state ? `State filter: ${cleanInputs.state}` : 'All-India central portals',
+        cleanInputs.state ? `State: ${cleanInputs.state}` : 'State: Not specified',
+        cleanInputs.district ? `District: ${cleanInputs.district}` : 'District: Not specified',
+        cleanInputs.crop ? `Crop: ${cleanInputs.crop}` : 'Crop: Not specified',
+        cleanInputs.category ? `Focus: ${cleanInputs.category}` : 'Focus: All categories',
       ],
-      missingData: schemesData.schemes.length === 0 ? ['No active rows in government_schemes table for this filter.'] : [],
-      sources: [
-        { name: 'Ministry of Agriculture & Farmers Welfare', url: 'https://agricoop.gov.in', status: 'reference' },
-        { name: 'PM-KISAN Portal', url: 'https://pmkisan.gov.in', status: 'reference' },
-        { name: 'PMFBY Portal', url: 'https://pmfby.gov.in', status: 'reference' },
+      missingData: [
+        ...(schemesData.stateCoverageNotice ? [schemesData.stateCoverageNotice] : []),
+        ...(schemesData.schemes.length === 0
+          ? ['No verified scheme records matched the exact combination of filters.']
+          : []),
       ],
+      sources,
     };
   } else if (topic.id === 'diseases') {
     reportBody = agriReference.getDiseaseGuidance(cleanInputs);
@@ -405,6 +511,30 @@ async function generateReport({
     reportBody = agriReference.getIrrigationGuidance({ ...cleanInputs, weatherData });
   } else if (topic.id === 'practices') {
     reportBody = agriReference.getPracticesGuidance(cleanInputs);
+    const regionalMatch = panIndiaKnowledge.lookupRegionalCropKnowledge({
+      crop: cleanInputs.crop,
+      state: cleanInputs.state,
+      district: cleanInputs.district,
+    });
+    if (regionalMatch.regionalDocumented && regionalMatch.regionData) {
+      const reg = regionalMatch.regionData;
+      reportBody.sections.unshift({
+        heading: `${regionalMatch.matchLabel} (${regionalMatch.crop} — ${reg.state})`,
+        items: [
+          `Recommended Varieties: ${reg.varieties.join(', ')}`,
+          `Sowing Window: ${reg.sowingWindow}`,
+          `Harvesting Window: ${reg.harvestingWindow}`,
+          `Soil Suitability: ${reg.soil}`,
+          `Irrigation Guidance: ${reg.irrigation}`,
+        ],
+      });
+      reportBody.sources.unshift({
+        name: reg.source,
+        url: reg.sourceUrl,
+        fetchedAt: reg.lastVerifiedDate,
+        status: 'reference',
+      });
+    }
   } else if (topic.id === 'harvest') {
     reportBody = agriReference.getHarvestGuidance(cleanInputs);
   }

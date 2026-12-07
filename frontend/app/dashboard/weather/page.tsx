@@ -24,6 +24,12 @@ import {
   Compass
 } from "lucide-react";
 import DashboardLayout from "../../../components/DashboardLayout";
+import SearchableSelect from "../../../components/SearchableSelect";
+import {
+  INDIAN_STATES,
+  getDistrictsForState,
+  normalizeDistrictName,
+} from "../../../lib/agri-options";
 import { supabase } from "../../../lib/supabase";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -185,8 +191,8 @@ export default function WeatherPage() {
   const [farmLocation, setFarmLocation] = useState<{ district: string; state: string } | null>(null);
 
   // Custom/Other location state
+  const [selectedState, setSelectedState] = useState<string>("");
   const [customDistrict, setCustomDistrict] = useState<string>("");
-  const [searchInput, setSearchInput] = useState("");
 
   // Weather forecast response
   const [weatherData, setWeatherData] = useState<WeatherForecastResponse | null>(null);
@@ -500,15 +506,13 @@ export default function WeatherPage() {
     }
   };
 
-  const handleLocationSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchInput.trim()) {
-      const target = searchInput.trim();
-      setCustomDistrict(target);
-      setSearchInput("");
+  const handleDistrictSelect = (dist: string, stateName?: string) => {
+    const canonical = normalizeDistrictName(dist);
+    setCustomDistrict(canonical);
+    if (canonical) {
       setMode("other");
       setIsFallbackActive(false);
-      fetchWeatherByDistrict(target, undefined, true, false);
+      fetchWeatherByDistrict(canonical, stateName || selectedState || undefined, true, false);
     }
   };
 
@@ -547,16 +551,16 @@ export default function WeatherPage() {
     <DashboardLayout pageTitle="Live Weather & Agro-Advisory">
       <div className="mx-auto max-w-5xl space-y-6">
         {/* Banner Hero */}
-        <div className="flex flex-col gap-4 rounded-[2rem] bg-gradient-to-r from-[#12351A] via-[#16591B] to-[#1c6822] p-6 text-white shadow-xl sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 rounded-2xl bg-[#16591B] p-6 text-white shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1DE527]">
-              <CloudSun size={14} /> Micro-Climate Intelligence
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9BE7A0]">
+              <CloudSun size={15} /> Local Weather &amp; Advisory
             </div>
-            <h2 className="mt-1 text-2xl font-bold">
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight">
               {weatherData ? getLocationTitle() : "Farm Weather & Advisory"}
             </h2>
-            <p className="mt-1 text-xs text-white/75">
-              Live meteorological observations and localized agricultural advisories powered by Open-Meteo.
+            <p className="mt-1 text-xs sm:text-sm text-white/80">
+              Live weather observations and local farming advisories powered by Open-Meteo.
             </p>
           </div>
 
@@ -565,9 +569,9 @@ export default function WeatherPage() {
               <button
                 onClick={handleRefresh}
                 disabled={loading || refreshing || gpsDetecting}
-                className="flex items-center gap-2 rounded-2xl bg-white/10 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20 active:scale-95 disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-50"
               >
-                <RefreshCw size={14} className={refreshing || gpsDetecting ? "animate-spin" : ""} />
+                <RefreshCw size={15} className={refreshing || gpsDetecting ? "animate-spin" : ""} />
                 {refreshing || gpsDetecting ? "Updating..." : "Refresh Live"}
               </button>
             </div>
@@ -603,13 +607,13 @@ export default function WeatherPage() {
         )}
 
         {/* Location Mode Tabs: Current Location (GPS) | My Farm | Other Locations */}
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/70 bg-white/65 p-2 shadow-sm backdrop-blur-xl">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#16591B]/12 bg-white p-2 shadow-sm">
           <button
             onClick={() => handleSwitchMode("current")}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
               mode === "current" && !isFallbackActive
-                ? "bg-[#16591B] text-white shadow-sm"
-                : "text-[#52715A] hover:bg-white/80 hover:text-[#12351A]"
+                ? "bg-[#16591B] text-white shadow-xs"
+                : "text-[#52715A] hover:bg-[#F2F2E7] hover:text-[#12351A]"
             }`}
           >
             <Navigation size={14} className={gpsDetecting ? "animate-spin text-[#1DE527]" : ""} />
@@ -619,10 +623,10 @@ export default function WeatherPage() {
 
           <button
             onClick={() => handleSwitchMode("farm")}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
               mode === "farm" && !isFallbackActive
-                ? "bg-[#16591B] text-white shadow-sm"
-                : "text-[#52715A] hover:bg-white/80 hover:text-[#12351A]"
+                ? "bg-[#16591B] text-white shadow-xs"
+                : "text-[#52715A] hover:bg-[#F2F2E7] hover:text-[#12351A]"
             }`}
           >
             <Sprout size={14} />
@@ -648,73 +652,76 @@ export default function WeatherPage() {
           </button>
         </div>
 
-        {/* Search Bar & Quick Chips (Visible under 'other' mode) */}
+        {/* Searchable State & District Selector + Quick Chips (Visible under 'other' mode) */}
         {mode === "other" && (
           <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-4 shadow-sm backdrop-blur-xl">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <form onSubmit={handleLocationSubmit} className="flex flex-1 items-center gap-2">
-                <div className="flex flex-1 items-center gap-2 rounded-xl border border-[#16591B]/15 bg-white/80 px-3 py-2 text-sm shadow-inner">
-                  <Search size={16} className="text-[#52715A]" />
-                  <input
-                    type="text"
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    placeholder="Enter Indian city or district name (e.g. Nashik, Karnal, Indore)..."
-                    className="w-full bg-transparent text-xs text-[#12351A] outline-none placeholder:text-[#52715A]/60"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#16591B] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#12351A]"
-                >
-                  Search
-                </button>
-              </form>
+            <div className="grid gap-3 md:grid-cols-2">
+              <SearchableSelect
+                id="weather-state-select"
+                label="State"
+                value={selectedState}
+                onChange={(val) => {
+                  setSelectedState(val);
+                  setCustomDistrict("");
+                }}
+                options={INDIAN_STATES}
+                placeholder="Select State (e.g. Karnataka)"
+              />
+              <SearchableSelect
+                id="weather-district-select"
+                label="District"
+                value={customDistrict}
+                onChange={(val) => handleDistrictSelect(val, selectedState)}
+                options={getDistrictsForState(selectedState)}
+                disabled={!selectedState}
+                placeholder={selectedState ? "Select District (e.g. Uttara Kannada)" : "Select State first"}
+                emptyMessage="No districts found for this state"
+              />
+            </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-medium text-[#52715A]">Popular:</span>
-                {QUICK_DISTRICTS.slice(0, 6).map((dist) => (
-                  <button
-                    key={dist}
-                    onClick={() => handleQuickSelect(dist)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                      customDistrict.toLowerCase() === dist.toLowerCase()
-                        ? "bg-[#16591B] text-white"
-                        : "bg-[#F2F2E7] text-[#12351A] hover:bg-[#e4e4d6]"
-                    }`}
-                  >
-                    {dist}
-                  </button>
-                ))}
-              </div>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="font-medium text-[#52715A]">Popular:</span>
+              {QUICK_DISTRICTS.slice(0, 6).map((dist) => (
+                <button
+                  key={dist}
+                  onClick={() => handleQuickSelect(dist)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                    customDistrict.toLowerCase() === dist.toLowerCase()
+                      ? "bg-[#16591B] text-white"
+                      : "bg-[#F2F2E7] text-[#12351A] hover:bg-[#e4e4d6]"
+                  }`}
+                >
+                  {dist}
+                </button>
+              ))}
             </div>
           </div>
         )}
 
         {/* Informative state when 'My Farm' has no saved district */}
         {mode === "farm" && !farmLocation?.district && !loading && (
-          <div className="space-y-4 rounded-[2rem] border border-[#16591B]/20 bg-white/80 p-8 text-center shadow-lg backdrop-blur-xl">
+          <div className="space-y-4 rounded-2xl border border-[#16591B]/15 bg-white p-8 text-center shadow-sm">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#16591B]/10 text-[#16591B]">
               <Sprout size={28} />
             </div>
             <div>
               <h3 className="text-lg font-bold text-[#12351A]">No Farm Location Configured</h3>
-              <p className="mx-auto mt-1 max-w-md text-xs text-[#52715A]">
-                Your profile does not yet have a designated farm district. Set up your farm location in profile settings to automatically link micro-climate forecasts to your farm.
+              <p className="mx-auto mt-1.5 max-w-md text-xs sm:text-sm text-[#52715A]">
+                Your profile does not yet have a designated farm district. Set up your farm location in profile settings to automatically link forecasts to your farm.
               </p>
             </div>
-            <div className="flex justify-center gap-3 pt-2">
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
               <button
                 onClick={() => handleSwitchMode("current")}
-                className="flex items-center gap-1.5 rounded-xl bg-[#16591B] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#12351A]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#16591B] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#124716]"
               >
-                <Navigation size={13} /> Detect via GPS
+                <Navigation size={14} /> Detect via GPS
               </button>
               <button
                 onClick={() => handleSwitchMode("other")}
-                className="flex items-center gap-1.5 rounded-xl border border-[#16591B]/20 bg-[#F2F2E7] px-4 py-2 text-xs font-semibold text-[#12351A] hover:bg-white"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#16591B]/20 bg-[#F2F2E7] px-4 py-2.5 text-xs font-semibold text-[#12351A] hover:bg-[#16591B]/10"
               >
-                <Search size={13} /> Search Other District
+                <Search size={14} /> Search Other District
               </button>
             </div>
           </div>
@@ -722,14 +729,14 @@ export default function WeatherPage() {
 
         {/* Manual Location Selection Workflow when NO saved location exists anywhere */}
         {!loading && !weatherData && !error && !isFallbackActive && (
-          <div className="space-y-4 rounded-[2rem] border border-[#16591B]/20 bg-white/80 p-8 text-center shadow-lg backdrop-blur-xl">
+          <div className="space-y-4 rounded-2xl border border-[#16591B]/15 bg-white p-8 text-center shadow-sm">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#16591B]/10 text-[#16591B]">
               <Compass size={28} />
             </div>
             <div>
               <h3 className="text-lg font-bold text-[#12351A]">Select Your Weather Location</h3>
-              <p className="mx-auto mt-1.5 max-w-lg text-xs text-[#52715A]">
-                No previous weather location was found. Please search for your district or select from popular farming regions below to view live micro-climate forecasts:
+              <p className="mx-auto mt-1.5 max-w-lg text-xs sm:text-sm text-[#52715A]">
+                No previous weather location was found. Please search for your district or select from popular farming regions below to view live forecasts:
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-2 pt-2">
@@ -737,7 +744,7 @@ export default function WeatherPage() {
                 <button
                   key={dist}
                   onClick={() => handleQuickSelect(dist)}
-                  className="rounded-xl border border-[#16591B]/20 bg-[#F2F2E7] px-4 py-2 text-xs font-semibold text-[#12351A] transition hover:bg-[#16591B] hover:text-white"
+                  className="min-h-[40px] rounded-xl border border-[#16591B]/20 bg-[#F2F2E7] px-4 py-2 text-xs font-semibold text-[#12351A] transition hover:bg-[#16591B] hover:text-white"
                 >
                   {dist}
                 </button>
@@ -748,7 +755,7 @@ export default function WeatherPage() {
 
         {/* Loading State */}
         {loading && (
-          <div className="flex flex-col items-center justify-center rounded-[2rem] border border-white/70 bg-white/65 p-12 text-[#16591B] shadow-lg backdrop-blur-xl">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-[#16591B]/12 bg-white p-12 text-[#16591B] shadow-sm">
             <RefreshCw size={28} className="animate-spin text-[#16591B]" />
             <p className="mt-3 text-sm font-semibold">
               {gpsDetecting
@@ -759,7 +766,7 @@ export default function WeatherPage() {
             </p>
             <p className="mt-1 text-xs text-[#52715A]">
               {mode === "current" && !isFallbackActive
-                ? "Resolving micro-climate for your current position"
+                ? "Resolving weather for your current position"
                 : isFallbackActive
                 ? "Retrieving actual meteorological forecast for your previous location"
                 : mode === "farm"
@@ -771,7 +778,7 @@ export default function WeatherPage() {
 
         {/* Error State */}
         {!loading && error && (
-          <div className="space-y-4 rounded-[2rem] border border-red-200 bg-red-50/80 p-8 text-center shadow-lg backdrop-blur-xl">
+          <div className="space-y-4 rounded-2xl border border-red-200 bg-red-50 p-8 text-center shadow-sm">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-100 text-red-600">
               <AlertCircle size={28} />
             </div>
@@ -800,7 +807,7 @@ export default function WeatherPage() {
         {!loading && !error && weatherData && (
           <div className="space-y-6">
             {/* Current Conditions Card */}
-            <div className="rounded-[2rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl sm:p-8">
+            <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm sm:p-8">
               <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#52715A]">
@@ -889,7 +896,7 @@ export default function WeatherPage() {
 
             {/* Dynamic Agricultural Advisory Banner */}
             {weatherData.current.advisory && (
-              <div className="flex items-start gap-4 rounded-[1.5rem] border border-emerald-300/80 bg-gradient-to-r from-emerald-50 via-green-50 to-emerald-50/50 p-5 shadow-sm">
+              <div className="flex items-start gap-4 rounded-2xl border border-[#16591B]/20 bg-[#1DE527]/10 p-5 shadow-xs">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#16591B] text-white">
                   <Sparkles size={20} />
                 </div>
@@ -906,7 +913,7 @@ export default function WeatherPage() {
 
             {/* 24-Hour Hourly Forecast Strip */}
             {weatherData.hourly && weatherData.hourly.length > 0 && (
-              <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+              <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
                 <div className="mb-4 flex items-center justify-between">
                   <h3 className="flex items-center gap-2 text-sm font-bold text-[#12351A]">
                     <Clock size={16} className="text-[#16591B]" /> Next 24 Hours
@@ -942,7 +949,7 @@ export default function WeatherPage() {
 
             {/* 7-Day Daily Forecast */}
             {weatherData.daily && weatherData.daily.length > 0 && (
-              <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+              <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
                 <div className="mb-4 flex items-center justify-between">
                   <h3 className="flex items-center gap-2 text-sm font-bold text-[#12351A]">
                     <Calendar size={16} className="text-[#16591B]" /> 7-Day Agro-Meteorological Outlook

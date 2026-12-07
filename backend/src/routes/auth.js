@@ -17,110 +17,148 @@
 
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
+const jwt = require('jsonwebtoken');
 const { createClient } = require('@supabase/supabase-js');
 
 const router = express.Router();
 
 // ── Supabase admin client (service role — never sent to client) ────────────
-const supabase = createClient(
+const defaultSupabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-// ── Supabase anon client (for authenticating demo user with password) ──────
-const supabaseAnon = createClient(
+// ── Supabase anon client (for authenticating user sessions) ─────────────────
+const defaultSupabaseAnon = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-// ── Development Demo Auth Helper ──────────────────────────────────────────
-const DEMO_FARMER_EMAIL = process.env.DEMO_FARMER_EMAIL || 'demo-farmer@farmsphere.dev';
+function getClients(req) {
+  return {
+    supabase: req?.app?.locals?.supabase || defaultSupabase,
+    supabaseAnon: req?.app?.locals?.supabaseAnon || defaultSupabaseAnon,
+  };
+}
 
-function isDemoAuthEligible(phone) {
+// ── Development-Only Simulated OTP Store & Helpers ────────────────────────
+const DEMO_OTP_TTL_MS = 5 * 60 * 1000;          // 5 minutes
+const DEMO_OTP_RESEND_COOLDOWN_MS = 30 * 1000;  // 30 seconds
+const DEMO_OTP_MAX_ATTEMPTS = 5;
+const demoOtpStore = new Map();
+
+function isDemoOtpEnabled() {
+  if (process.env.NODE_ENV !== 'development') {
+    return false;
+  }
+  if (process.env.DEMO_OTP_ENABLED === 'false') {
+    return false;
+  }
   return (
-    process.env.NODE_ENV === 'development' &&
-    process.env.DEMO_AUTH_ENABLED === 'true' &&
-    typeof phone === 'string' &&
-    phone.trim() === (process.env.DEMO_PHONE || '+919876543210')
+    process.env.DEMO_OTP_ENABLED === 'true' ||
+    process.env.DEMO_AUTH_ENABLED === 'true'
   );
 }
 
-async function getDemoFarmerSession() {
-  const demoPhone = (process.env.DEMO_PHONE || '+919876543210').trim();
-  const demoPassword = process.env.DEMO_FARMER_PASSWORD || 'FarmSphereDemo2026!';
+function generateSixDigitOtp() {
+  return crypto.randomInt(100000, 1000000).toString();
+}
 
-  // 1. Check if user already exists by email or phone
-  const { data: usersList, error: listError } = await supabase.auth.admin.listUsers();
-  if (listError) {
-    throw new Error(`Failed to inspect auth users for demo session: ${listError.message}`);
+function hashOtp(phone, otp) {
+  return crypto.createHash('sha256').update(`${phone}:${otp}`).digest('hex');
+}
+
+function verifyOtpHash(phone, otp, expectedHash) {
+  const actual = Buffer.from(hashOtp(phone, otp), 'hex');
+  const expected = Buffer.from(expectedHash, 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+function getRegistrationSecret() {
+  return (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.JWT_SECRET ||
+    'farmsphere-dev-registration-secret'
+  );
+}
+
+function getDevCredentialsForPhone(phone) {
+  const digits = phone.replace(/\D/g, '');
+  const syntheticEmail = `farmer-${digits}@demo.farmsphere.local`;
+  const hmac = crypto
+    .createHmac('sha256', getRegistrationSecret())
+    .update(`dev-pass:${digits}`)
+    .digest('hex')
+    .slice(0, 24);
+  const password = `Fs!${hmac}9a`;
+  return { email: syntheticEmail, password };
+}
+
+async function issueDevSessionForPhone(supabase, supabaseAnon, phone, existingUser = null, metadata = {}) {
+  const { email: syntheticEmail, password } = getDevCredentialsForPhone(phone);
+  let targetUserId = existingUser?.id || null;
+  let targetEmail = existingUser?.email || syntheticEmail;
+
+  if (!targetUserId) {
+    const { data: usersList, error: listError } = await supabase.auth.admin.listUsers();
+    if (listError) {
+      throw new Error(`Failed to inspect auth users: ${listError.message}`);
+    }
+    const found = usersList?.users?.find(
+      (u) => u.phone === phone || (u.email && u.email.toLowerCase() === syntheticEmail)
+    );
+    if (found) {
+      targetUserId = found.id;
+      targetEmail = found.email || syntheticEmail;
+    }
   }
 
-  let authUser = usersList?.users?.find(
-    (u) => u.email === DEMO_FARMER_EMAIL || u.phone === demoPhone
-  );
-
-  if (!authUser) {
-    const { data: newUser, error: createError } = await supabase.auth.admin.createUser({
-      email: DEMO_FARMER_EMAIL,
-      phone: demoPhone,
-      password: demoPassword,
+  if (!targetUserId) {
+    const { data: created, error: createError } = await supabase.auth.admin.createUser({
+      email: targetEmail,
+      phone,
+      password,
       email_confirm: true,
       phone_confirm: true,
-      user_metadata: { is_demo: true, full_name: 'Demo Farmer', role: 'farmer' },
+      user_metadata: {
+        role: 'farmer',
+        is_demo_otp: true,
+        ...metadata,
+      },
     });
-
-    if (createError) {
-      throw new Error(`Failed to create demo user: ${createError.message}`);
+    if (createError || !created?.user) {
+      throw new Error(`Failed to create auth user: ${createError?.message || 'Unknown error'}`);
     }
-    authUser = newUser.user;
+    targetUserId = created.user.id;
+  } else {
+    const { error: updateErr } = await supabase.auth.admin.updateUserById(targetUserId, {
+      email: targetEmail,
+      password,
+      email_confirm: true,
+      phone_confirm: true,
+      ...(Object.keys(metadata).length > 0 ? { user_metadata: metadata } : {}),
+    });
+    if (updateErr) {
+      throw new Error(`Failed to prepare auth session: ${updateErr.message}`);
+    }
   }
 
-  // 2. Ensure database records exist for demo user (do not swallow sync errors)
-  await upsertUserRow({
-    id: authUser.id,
-    phone: demoPhone,
-    email: DEMO_FARMER_EMAIL,
-    role: 'farmer',
-    language: 'en',
-  });
-  await createProfileShell(authUser.id, 'farmer');
-  const { error: profileUpdateError } = await supabase
-    .from('farmer_profiles')
-    .update({ name: 'Demo Farmer', district: 'Pune', state: 'Maharashtra' })
-    .eq('user_id', authUser.id);
-
-  if (profileUpdateError) {
-    throw new Error(`Failed to initialize demo farmer profile: ${profileUpdateError.message}`);
-  }
-
-  // 3. Authenticate with separate anon client using password credentials
-  const { data: authData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
-    email: DEMO_FARMER_EMAIL,
-    password: demoPassword,
+  const { data: signInData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
+    email: targetEmail,
+    password,
   });
 
-  if (signInError || !authData?.session) {
-    throw new Error(`Failed to authenticate demo user: ${signInError?.message || 'No session'}`);
-  }
-
-  // 4. Verify and retrieve the synchronized public.users record
-  const { data: dbUserRow, error: dbFetchError } = await supabase
-    .from('users')
-    .select('id, role, language, phone, email')
-    .eq('id', authUser.id)
-    .single();
-
-  if (dbFetchError || !dbUserRow) {
-    throw new Error(
-      `Demo farmer public user record verification failed: ${dbFetchError?.message || 'Record not found'}`
-    );
+  if (signInError || !signInData?.session) {
+    throw new Error(`Failed to issue authenticated session: ${signInError?.message || 'No session'}`);
   }
 
   return {
-    session: authData.session,
-    user: dbUserRow,
-    is_new_user: false,
+    userId: targetUserId,
+    email: targetEmail,
+    session: signInData.session,
   };
 }
 
@@ -157,7 +195,7 @@ function extractToken(req) {
 }
 
 // ── Helper: upsert the public users row after Supabase Auth creates the account
-async function upsertUserRow({ id, phone, email, role, language }) {
+async function upsertUserRow({ id, phone, email, role, language }, supabase = defaultSupabase) {
   if (!id) throw new Error('Cannot upsert user record without id');
 
   const normalizedPhone = phone ? phone.trim() : null;
@@ -219,7 +257,7 @@ async function upsertUserRow({ id, phone, email, role, language }) {
 }
 
 // ── Helper: record DPDP consent
-async function recordConsent(userId, policyVersion = '1.0') {
+async function recordConsent(userId, policyVersion = '1.0', supabase = defaultSupabase) {
   const { error } = await supabase.from('consent_records').insert({
     user_id:        userId,
     consent_given:  true,
@@ -229,7 +267,7 @@ async function recordConsent(userId, policyVersion = '1.0') {
 }
 
 // ── Helper: create an empty profile shell for the given role
-async function createProfileShell(userId, role) {
+async function createProfileShell(userId, role, supabase = defaultSupabase) {
   if (role === 'farmer') {
     await supabase
       .from('farmer_profiles')
@@ -248,12 +286,14 @@ async function createProfileShell(userId, role) {
 // POST /api/auth/send-otp
 // Body: { phone: '+91XXXXXXXXXX' }
 //
-// Sends an SMS OTP via Supabase Auth.
-// This endpoint is ONLY used by farmers (phone-first auth).
+// In development with DEMO_OTP_ENABLED (or DEMO_AUTH_ENABLED), generates a
+// random 6-digit OTP stored server-side for 5 minutes (no SMS sent).
+// In production, always delegates to Supabase Auth SMS OTP.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/send-otp', async (req, res) => {
   try {
-    const { phone } = req.body;
+    const { supabase } = getClients(req);
+    const { phone } = req.body || {};
 
     if (!phone) {
       return res.status(400).json({ error: 'phone is required' });
@@ -266,12 +306,36 @@ router.post('/send-otp', async (req, res) => {
 
     const trimmedPhone = phone.trim();
 
-    // ── Development Demo Auth Branch ──
-    if (isDemoAuthEligible(trimmedPhone)) {
+    // ── Development-Only Simulated OTP Branch ──
+    if (isDemoOtpEnabled()) {
+      const now = Date.now();
+      const existing = demoOtpStore.get(trimmedPhone);
+      if (existing && now - existing.lastSentAt < DEMO_OTP_RESEND_COOLDOWN_MS) {
+        const retryAfterSeconds = Math.ceil(
+          (DEMO_OTP_RESEND_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000
+        );
+        return res.status(429).json({
+          error: `Please wait ${retryAfterSeconds}s before requesting a new OTP.`,
+          retryAfterSeconds,
+        });
+      }
+
+      const otp = generateSixDigitOtp();
+      demoOtpStore.set(trimmedPhone, {
+        otpHash: hashOtp(trimmedPhone, otp),
+        expiresAt: now + DEMO_OTP_TTL_MS,
+        attempts: 0,
+        lastSentAt: now,
+      });
+
       return res.json({
-        message: 'Demo OTP sent successfully.',
+        message: 'Simulated demo OTP generated. No SMS was sent.',
         phone: trimmedPhone,
         demo_mode: true,
+        demo_otp: otp,
+        demo_label: 'DEMO OTP — NO SMS SENT',
+        expires_in_seconds: Math.floor(DEMO_OTP_TTL_MS / 1000),
+        resend_cooldown_seconds: Math.floor(DEMO_OTP_RESEND_COOLDOWN_MS / 1000),
       });
     }
 
@@ -280,7 +344,6 @@ router.post('/send-otp', async (req, res) => {
     });
 
     if (error) {
-      // Supabase returns a generic message for rate-limit; surface it clearly
       if (error.message?.toLowerCase().includes('rate')) {
         return res.status(429).json({ error: 'Too many OTP requests. Please wait a few minutes.' });
       }
@@ -290,6 +353,7 @@ router.post('/send-otp', async (req, res) => {
     return res.json({
       message: 'OTP sent successfully. Valid for 10 minutes.',
       phone: trimmedPhone,
+      demo_mode: false,
     });
   } catch (err) {
     console.error('[AUTH] send-otp error:', err.message);
@@ -301,19 +365,20 @@ router.post('/send-otp', async (req, res) => {
 // POST /api/auth/verify-otp
 // Body: { phone, token, role?, language?, consent_given? }
 //
-// Verifies the OTP. If the user is new (first login), their account is
-// created automatically — role defaults to 'farmer', consent must be true.
-// Returns: { session, user, is_new_user }
+// Verifies the OTP.
+// - Existing farmer with completed profile → returns authenticated session.
+// - New farmer (or incomplete profile) → returns { needs_registration: true, registration_token }.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/verify-otp', async (req, res) => {
   try {
+    const { supabase, supabaseAnon } = getClients(req);
     const {
       phone,
       token,
       role          = 'farmer',
       language      = 'en',
       consent_given = false,
-    } = req.body;
+    } = req.body || {};
 
     // ── Validate inputs ──
     if (!phone || !token) {
@@ -322,8 +387,8 @@ router.post('/verify-otp', async (req, res) => {
     if (!isValidPhone(phone)) {
       return res.status(400).json({ error: 'Invalid phone number format (+91XXXXXXXXXX)' });
     }
-    if (typeof token !== 'string' || token.trim().length === 0) {
-      return res.status(400).json({ error: 'token must be a non-empty string' });
+    if (typeof token !== 'string' || !/^\d{6}$/.test(token.trim())) {
+      return res.status(400).json({ error: 'OTP must be a 6-digit numeric code.' });
     }
     if (role !== 'farmer') {
       return res.status(400).json({ error: 'Phone OTP login is only available for farmers' });
@@ -337,24 +402,134 @@ router.post('/verify-otp', async (req, res) => {
     const trimmedPhone = phone.trim();
     const trimmedToken = token.trim();
 
-    // ── Development Demo Auth Branch ──
-    if (isDemoAuthEligible(trimmedPhone)) {
-      const expectedOtp = process.env.DEMO_OTP || '123456';
-      if (trimmedToken !== expectedOtp) {
-        return res.status(401).json({ error: 'Invalid or expired OTP. Please request a new one.' });
+    // ── Development-Only Simulated OTP Branch ──
+    if (isDemoOtpEnabled()) {
+      const record = demoOtpStore.get(trimmedPhone);
+      if (!record) {
+        return res.status(401).json({
+          error: 'No active OTP found for this number. Please generate a new OTP.',
+        });
       }
 
-      const demoResult = await getDemoFarmerSession();
-      return res.json(demoResult);
+      if (Date.now() > record.expiresAt) {
+        demoOtpStore.delete(trimmedPhone);
+        return res.status(401).json({
+          error: 'OTP has expired. Please request a new OTP.',
+          expired: true,
+        });
+      }
+
+      if (record.attempts >= DEMO_OTP_MAX_ATTEMPTS) {
+        demoOtpStore.delete(trimmedPhone);
+        return res.status(429).json({
+          error: 'Too many failed verification attempts. Please request a new OTP.',
+          too_many_attempts: true,
+        });
+      }
+
+      const isMatch = verifyOtpHash(trimmedPhone, trimmedToken, record.otpHash);
+      if (!isMatch) {
+        record.attempts += 1;
+        if (record.attempts >= DEMO_OTP_MAX_ATTEMPTS) {
+          demoOtpStore.delete(trimmedPhone);
+          return res.status(429).json({
+            error: 'Too many failed verification attempts. Please request a new OTP.',
+            too_many_attempts: true,
+          });
+        }
+        return res.status(401).json({
+          error: 'Invalid OTP. Please check the 6-digit code and try again.',
+          attemptsRemaining: DEMO_OTP_MAX_ATTEMPTS - record.attempts,
+        });
+      }
+
+      // Single-use OTP: consume immediately upon verification
+      demoOtpStore.delete(trimmedPhone);
+
+      // Check if an account already exists for this verified phone number
+      const { data: existingUser, error: userLookupErr } = await supabase
+        .from('users')
+        .select('id, role, language, phone, email, deleted_at')
+        .eq('phone', trimmedPhone)
+        .maybeSingle();
+
+      if (userLookupErr) {
+        throw new Error(`Database error checking existing account: ${userLookupErr.message}`);
+      }
+
+      if (existingUser?.deleted_at) {
+        return res.status(403).json({ error: 'Account has been deleted.' });
+      }
+
+      let existingProfile = null;
+      if (existingUser) {
+        const { data: prof, error: profErr } = await supabase
+          .from('farmer_profiles')
+          .select('user_id, name, state, district, primary_crops, onboarding_done')
+          .eq('user_id', existingUser.id)
+          .maybeSingle();
+
+        if (profErr) {
+          throw new Error(`Database error checking farmer profile: ${profErr.message}`);
+        }
+        existingProfile = prof;
+      }
+
+      const hasCompletedProfile = Boolean(
+        existingUser &&
+          existingProfile &&
+          (existingProfile.onboarding_done === true ||
+            (existingProfile.name && existingProfile.state && existingProfile.district))
+      );
+
+      if (hasCompletedProfile) {
+        const { session } = await issueDevSessionForPhone(
+          supabase,
+          supabaseAnon,
+          trimmedPhone,
+          existingUser
+        );
+
+        return res.json({
+          session,
+          user: {
+            id: existingUser.id,
+            role: existingUser.role,
+            language: existingUser.language,
+            phone: existingUser.phone,
+          },
+          profile: existingProfile,
+          is_new_user: false,
+          needs_registration: false,
+        });
+      }
+
+      // New farmer or incomplete registration → issue short-lived registration token
+      const registrationToken = jwt.sign(
+        {
+          phone: trimmedPhone,
+          existing_user_id: existingUser?.id || null,
+          purpose: 'farmer_registration',
+        },
+        getRegistrationSecret(),
+        { expiresIn: '15m' }
+      );
+
+      return res.json({
+        verified: true,
+        phone: trimmedPhone,
+        is_new_user: !existingUser,
+        needs_registration: true,
+        registration_token: registrationToken,
+      });
     }
 
-    // ── Verify OTP with Supabase ──
+    // ── Production / Live SMS OTP Verification with Supabase ──
     const { data, error } = await supabase.auth.verifyOtp({
       phone: trimmedPhone,
       token: trimmedToken,
       type:  'sms',
     });
-
 
     if (error) {
       if (error.message?.toLowerCase().includes('expired') ||
@@ -381,9 +556,7 @@ router.post('/verify-otp', async (req, res) => {
     const isNewUser = !existingConsent;
 
     if (isNewUser) {
-      // Require explicit consent for new accounts (DPDP Act)
       if (!consent_given) {
-        // Revoke the session immediately — they can't proceed without consent
         await supabase.auth.admin.signOut(authUser.id);
         return res.status(400).json({
           error: 'You must accept the Privacy Policy and consent to data processing before creating an account.',
@@ -391,27 +564,189 @@ router.post('/verify-otp', async (req, res) => {
         });
       }
 
-      // Create/verify the users row, consent record, and profile shell atomically
-      await upsertUserRow({ id: authUser.id, phone: phone.trim(), role, language });
-      await recordConsent(authUser.id);
-      await createProfileShell(authUser.id, role);
+      await upsertUserRow({ id: authUser.id, phone: trimmedPhone, role, language }, supabase);
+      await recordConsent(authUser.id, '1.0', supabase);
+      await createProfileShell(authUser.id, role, supabase);
     }
 
-    // ── Fetch the full user row for the response ──
     const { data: userRow } = await supabase
       .from('users')
       .select('id, role, language, phone')
       .eq('id', authUser.id)
       .single();
 
+    const { data: profileRow } = await supabase
+      .from('farmer_profiles')
+      .select('user_id, name, state, district, primary_crops, onboarding_done')
+      .eq('user_id', authUser.id)
+      .maybeSingle();
+
+    const needsRegistration = !(
+      profileRow &&
+      (profileRow.onboarding_done === true ||
+        (profileRow.name && profileRow.state && profileRow.district))
+    );
+
     return res.json({
       session,
-      user:        userRow,
-      is_new_user: isNewUser,
+      user:               userRow,
+      profile:            profileRow || null,
+      is_new_user:        isNewUser,
+      needs_registration: needsRegistration,
     });
   } catch (err) {
     console.error('[AUTH] verify-otp error:', err.message);
     return res.status(500).json({ error: 'OTP verification failed. Please try again.' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/auth/complete-registration
+// Body: { registration_token, name, state, district, village?, language?, primary_crop?, consent_given? }
+//
+// Completes first-time farmer registration after OTP verification and issues
+// an authenticated Supabase session without creating duplicate phone accounts.
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/complete-registration', async (req, res) => {
+  try {
+    if (!isDemoOtpEnabled()) {
+      return res.status(403).json({
+        error: 'Simulated registration token flow is only available in development demo OTP mode.',
+      });
+    }
+
+    const { supabase, supabaseAnon } = getClients(req);
+    const {
+      registration_token,
+      name,
+      state,
+      district,
+      village = '',
+      language = 'en',
+      primary_crop = '',
+      consent_given = true,
+    } = req.body || {};
+
+    if (!registration_token || typeof registration_token !== 'string') {
+      return res.status(400).json({ error: 'registration_token is required.' });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(registration_token, getRegistrationSecret());
+    } catch (_jwtErr) {
+      return res.status(401).json({
+        error: 'Registration session expired or invalid. Please verify your phone number again.',
+      });
+    }
+
+    if (decoded?.purpose !== 'farmer_registration' || !isValidPhone(decoded.phone)) {
+      return res.status(401).json({ error: 'Invalid registration token.' });
+    }
+
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanState = typeof state === 'string' ? state.trim() : '';
+    const cleanDistrict = typeof district === 'string' ? district.trim() : '';
+    const cleanVillage = typeof village === 'string' ? village.trim() : '';
+    const cleanCrop = typeof primary_crop === 'string' ? primary_crop.trim() : '';
+    const cleanLang = VALID_LANGUAGES.includes(language) ? language : 'en';
+
+    if (!cleanName || !cleanState || !cleanDistrict) {
+      return res.status(400).json({
+        error: 'Full name, state, and district are required to complete registration.',
+      });
+    }
+    if (!consent_given) {
+      return res.status(400).json({
+        error: 'Consent is required to create your FarmSphere account.',
+      });
+    }
+
+    const verifiedPhone = decoded.phone.trim();
+
+    // Prevent duplicate accounts: check if public.users already exists for this phone
+    const { data: existingUser, error: lookupErr } = await supabase
+      .from('users')
+      .select('id, role, language, phone, email, deleted_at')
+      .eq('phone', verifiedPhone)
+      .maybeSingle();
+
+    if (lookupErr) {
+      throw new Error(`Database error checking existing phone: ${lookupErr.message}`);
+    }
+    if (existingUser?.deleted_at) {
+      return res.status(403).json({ error: 'Account has been deleted.' });
+    }
+
+    const { userId, email, session } = await issueDevSessionForPhone(
+      supabase,
+      supabaseAnon,
+      verifiedPhone,
+      existingUser,
+      {
+        full_name: cleanName,
+        language: cleanLang,
+        ...(cleanVillage ? { village: cleanVillage } : {}),
+      }
+    );
+
+    await upsertUserRow(
+      {
+        id: userId,
+        phone: verifiedPhone,
+        email: existingUser?.email || email,
+        role: 'farmer',
+        language: cleanLang,
+      },
+      supabase
+    );
+
+    const { data: existingConsent } = await supabase
+      .from('consent_records')
+      .select('id')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!existingConsent) {
+      await recordConsent(userId, '1.0', supabase);
+    }
+
+    const primaryCrops = cleanCrop ? [cleanCrop] : [];
+    const { data: profile, error: profileErr } = await supabase
+      .from('farmer_profiles')
+      .upsert(
+        {
+          user_id: userId,
+          name: cleanName,
+          state: cleanState,
+          district: cleanDistrict,
+          primary_crops: primaryCrops,
+          onboarding_done: true,
+        },
+        { onConflict: 'user_id' }
+      )
+      .select('user_id, name, state, district, primary_crops, onboarding_done')
+      .single();
+
+    if (profileErr) {
+      throw new Error(`Failed to save farmer profile: ${profileErr.message}`);
+    }
+
+    return res.json({
+      session,
+      user: {
+        id: userId,
+        role: 'farmer',
+        language: cleanLang,
+        phone: verifiedPhone,
+      },
+      profile,
+      is_new_user: !existingUser,
+      needs_registration: false,
+    });
+  } catch (err) {
+    console.error('[AUTH] complete-registration error:', err.message);
+    return res.status(500).json({ error: 'Failed to complete registration. Please try again.' });
   }
 });
 
@@ -767,4 +1102,5 @@ router.delete('/delete-account', async (req, res) => {
   }
 });
 
+router._demoOtpStore = demoOtpStore;
 module.exports = router;

@@ -585,19 +585,19 @@ export default function CommunityPage() {
     <DashboardLayout pageTitle="Farmer Community">
       <div className="mx-auto max-w-4xl space-y-6">
         {/* Banner */}
-        <div className="flex items-center justify-between rounded-[2rem] bg-[#16591B] p-6 text-white shadow-xl">
+        <div className="flex flex-col gap-4 rounded-2xl bg-[#16591B] p-6 text-white shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1DE527]">
-              <BookOpen size={14} /> Multimedia Community
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9BE7A0]">
+              <BookOpen size={15} /> Farmer Community
             </div>
-            <h2 className="mt-1 text-2xl font-bold">Farmer Discussions &amp; Voice Posts</h2>
-            <p className="mt-1 text-xs text-white/70">
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight">Farmer Discussions &amp; Voice Posts</h2>
+            <p className="mt-1 text-xs sm:text-sm text-white/80">
               Share voice clips, photos, and farming guidance in your regional language.
             </p>
           </div>
           <button
             onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 rounded-xl bg-[#1DE527] px-4 py-2.5 text-xs font-bold text-[#12351A] shadow-md transition hover:bg-emerald-400"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1DE527] px-4 py-2.5 text-xs font-bold text-[#12351A] shadow-xs transition hover:bg-[#19cf22]"
           >
             <Plus size={16} /> Create Voice/Photo Post
           </button>
@@ -808,7 +808,7 @@ export default function CommunityPage() {
         )}
 
         {/* Posts List */}
-        <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+        <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-base font-bold text-[#12351A]">Recent Farmer Discussions</h3>
             <button

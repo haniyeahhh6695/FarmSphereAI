@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Settings, Globe, Bell, Shield, LogOut, Trash2, AlertTriangle } from "lucide-react";
 import DashboardLayout from "../../../components/DashboardLayout";
+import SearchableSelect from "../../../components/SearchableSelect";
+import { PREFERRED_LANGUAGES } from "../../../lib/agri-options";
 import { supabase } from "../../../lib/supabase";
 
 const LANGUAGES = [
@@ -94,17 +96,17 @@ export default function SettingsPage() {
     <DashboardLayout pageTitle="Settings">
       <div className="mx-auto max-w-4xl space-y-6">
         {/* Banner */}
-        <div className="flex items-center justify-between rounded-[2rem] bg-[#16591B] p-6 text-white shadow-xl">
+        <div className="flex items-center justify-between rounded-2xl bg-[#16591B] p-6 text-white shadow-sm">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1DE527]">
-              <Settings size={14} /> Account Preferences
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9BE7A0]">
+              <Settings size={15} /> Account Preferences
             </div>
-            <h2 className="mt-1 text-2xl font-bold">Settings &amp; Preferences</h2>
-            <p className="mt-1 text-xs text-white/70">
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight">Settings &amp; Preferences</h2>
+            <p className="mt-1 text-xs sm:text-sm text-white/80">
               Manage your profile language, notification options, and security settings.
             </p>
           </div>
-          <div className="hidden h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-[#1DE527] sm:flex">
+          <div className="hidden h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-[#9BE7A0] sm:flex">
             <Settings size={24} />
           </div>
         </div>
@@ -119,24 +121,20 @@ export default function SettingsPage() {
         )}
 
         {/* Language & Profile Settings */}
-        <div className="space-y-6 rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+        <div className="space-y-6 rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
           <div className="space-y-4">
             <h3 className="flex items-center gap-2 text-base font-bold text-[#12351A]">
               <Globe size={18} className="text-[#16591B]" /> Language &amp; Region
             </h3>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-[#52715A]">Preferred Interface Language</label>
-              <select
+            <div className="max-w-md">
+              <SearchableSelect
+                id="settings-language"
+                label="Preferred Interface Language"
                 value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                className="w-full max-w-md rounded-xl border border-[#16591B]/20 bg-white p-3 text-sm font-semibold text-[#16591B] outline-none"
-              >
-                {LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setLanguage(val || "en")}
+                options={PREFERRED_LANGUAGES}
+                placeholder="Select Language"
+              />
             </div>
           </div>
 
@@ -189,7 +187,7 @@ export default function SettingsPage() {
         </div>
 
         {/* Account Actions & Danger Zone */}
-        <div className="space-y-4 rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+        <div className="space-y-4 rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
           <h3 className="flex items-center gap-2 text-base font-bold text-[#12351A]">
             <Shield size={18} className="text-[#16591B]" /> Account Actions
           </h3>

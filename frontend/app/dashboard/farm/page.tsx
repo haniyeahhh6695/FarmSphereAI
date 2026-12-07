@@ -7,12 +7,12 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Compass,
   Home,
   Leaf,
   LogOut,
   MapPin,
   Menu,
-  MessageCircle,
   Settings,
   ShoppingBasket,
   Sprout,
@@ -20,50 +20,14 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
-
-// Predefined lists for accessible dropdowns
-const INDIAN_STATES = [
-  "Andhra Pradesh",
-  "Bihar",
-  "Gujarat",
-  "Haryana",
-  "Karnataka",
-  "Madhya Pradesh",
-  "Maharashtra",
-  "Punjab",
-  "Rajasthan",
-  "Tamil Nadu",
-  "Telangana",
-  "Uttar Pradesh",
-  "West Bengal",
-  "Other State",
-];
-
-const SOIL_TYPES = [
-  "Black Soil (Regur)",
-  "Alluvial Soil",
-  "Red & Yellow Soil",
-  "Laterite Soil",
-  "Clayey Soil",
-  "Sandy Loam Soil",
-  "Mountain / Forest Soil",
-  "Unknown / Not Tested",
-];
-
-const COMMON_CROPS = [
-  "Tomato",
-  "Onion",
-  "Rice (Paddy)",
-  "Wheat",
-  "Cotton",
-  "Sugarcane",
-  "Potato",
-  "Soybean",
-  "Maize (Corn)",
-  "Groundnut (Peanut)",
-  "Chilli",
-  "Turmeric",
-];
+import SearchableSelect from "../../../components/SearchableSelect";
+import {
+  AGRICULTURAL_CROPS,
+  INDIAN_STATES,
+  SOIL_TYPES,
+  getDistrictsForState,
+  normalizeDistrictName,
+} from "../../../lib/agri-options";
 
 export default function FarmProfilePage() {
   const router = useRouter();
@@ -114,8 +78,11 @@ export default function FarmProfilePage() {
           console.error("Error loading profile:", error.message);
         } else if (profile && active) {
           setName(profile.name || "");
-          setStateName(profile.state || "");
-          setDistrict(profile.district || "");
+          const matchedState = INDIAN_STATES.find(
+            (s) => s.toLowerCase() === String(profile.state || "").trim().toLowerCase()
+          );
+          setStateName(matchedState || profile.state || "");
+          setDistrict(normalizeDistrictName(profile.district || ""));
           setLandSizeAcres(
             profile.land_size_acres !== null && profile.land_size_acres !== undefined
               ? String(profile.land_size_acres)
@@ -296,11 +263,11 @@ export default function FarmProfilePage() {
             Dashboard
           </Link>
           <Link
-            href="/dashboard/ai"
+            href="/dashboard/hub"
             className="flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/10 hover:text-white"
           >
-            <MessageCircle size={17} />
-            AI Assistant
+            <Compass size={17} />
+            Information Hub
           </Link>
           <Link
             href="/dashboard/farm"
@@ -347,44 +314,44 @@ export default function FarmProfilePage() {
       {/* Main content area */}
       <section className="min-h-screen lg:ml-64">
         {/* Header */}
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#16591B]/10 bg-white/50 px-6 py-4 backdrop-blur-xl lg:px-10">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#16591B]/10 bg-white/95 px-6 py-3.5 backdrop-blur-sm lg:px-10">
           <div className="flex items-center gap-3 pl-14 lg:pl-0">
             <Link
               href="/dashboard"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/80 text-[#16591B] shadow-sm transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-[#1DE527]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#16591B]/15 bg-[#F2F2E7] text-[#16591B] transition hover:bg-[#16591B]/10 focus:outline-none focus:ring-2 focus:ring-[#16591B]/30"
               aria-label="Back to dashboard"
             >
               <ArrowLeft size={18} />
             </Link>
             <div>
-              <p className="text-xs text-[#52715A]">Farmer Portal</p>
-              <h1 className="text-lg font-bold leading-tight">My Farm Profile</h1>
+              <p className="text-xs font-medium text-[#52715A]">Farmer Portal</p>
+              <h1 className="text-lg font-bold leading-tight text-[#12351A] sm:text-xl">My Farm Profile</h1>
             </div>
           </div>
         </header>
 
         {/* Form Container */}
-        <div className="p-5 lg:p-10 max-w-4xl">
+        <div className="mx-auto max-w-4xl p-4 sm:p-6 lg:p-8">
           {/* Header Card */}
-          <div className="rounded-[2rem] bg-[#16591B] p-6 text-white shadow-xl lg:p-8">
+          <div className="rounded-2xl bg-[#16591B] p-6 text-white shadow-sm lg:p-8">
             <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
               <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white/90">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white">
                   <Leaf size={12} />
                   Farm Management
                 </span>
-                <h2 className="mt-2 text-2xl font-bold lg:text-3xl">
+                <h2 className="mt-2 text-2xl font-bold tracking-tight lg:text-3xl">
                   My Farm Details
                 </h2>
-                <p className="mt-1 text-sm text-white/70 max-w-lg">
-                  Keep your farm information updated so FarmSphere AI can deliver
+                <p className="mt-1.5 max-w-lg text-sm text-white/85">
+                  Keep your farm information updated so FarmSphere can deliver
                   accurate crop health advice, weather warnings, and market insights.
                 </p>
               </div>
 
               {/* Completion Gauge */}
-              <div className="rounded-2xl bg-white/10 p-4 text-center backdrop-blur-md shrink-0">
-                <p className="text-[11px] font-medium text-white/70 uppercase tracking-wider">
+              <div className="shrink-0 rounded-xl border border-white/15 bg-white/10 p-4 text-center">
+                <p className="text-xs font-medium uppercase tracking-wider text-white/80">
                   Profile Completion
                 </p>
                 <p className="mt-1 text-3xl font-bold text-[#1DE527]">
@@ -417,7 +384,7 @@ export default function FarmProfilePage() {
           {/* Profile Form */}
           <form onSubmit={handleSaveProfile} className="mt-6 space-y-6">
             {/* Section 1: Farmer & Location */}
-            <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+            <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
               <h3 className="text-base font-bold text-[#12351A] flex items-center gap-2">
                 <MapPin size={18} className="text-[#16591B]" />
                 Personal &amp; Location Info
@@ -440,44 +407,36 @@ export default function FarmProfilePage() {
                 </div>
 
                 {/* State */}
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#12351A]">
-                    State <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    required
-                    value={stateName}
-                    onChange={(e) => setStateName(e.target.value)}
-                    className="w-full rounded-xl border border-[#16591B]/15 bg-white px-4 py-3 text-sm text-[#12351A] outline-none transition focus:border-[#16591B] focus:ring-2 focus:ring-[#16591B]/10"
-                  >
-                    <option value="">Select State</option>
-                    {INDIAN_STATES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <SearchableSelect
+                  id="farm-state"
+                  label="State"
+                  required
+                  value={stateName}
+                  onChange={(val) => {
+                    setStateName(val);
+                    setDistrict("");
+                  }}
+                  options={INDIAN_STATES}
+                  placeholder="Select State"
+                />
 
                 {/* District */}
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#12351A]">
-                    District <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={district}
-                    onChange={(e) => setDistrict(e.target.value)}
-                    placeholder="e.g. Pune, Nashik, Ludhiana"
-                    className="w-full rounded-xl border border-[#16591B]/15 bg-white px-4 py-3 text-sm text-[#12351A] outline-none transition focus:border-[#16591B] focus:ring-2 focus:ring-[#16591B]/10"
-                  />
-                </div>
+                <SearchableSelect
+                  id="farm-district"
+                  label="District"
+                  required
+                  value={district}
+                  onChange={(val) => setDistrict(normalizeDistrictName(val))}
+                  options={getDistrictsForState(stateName)}
+                  disabled={!stateName}
+                  placeholder={stateName ? "Select District" : "Select State first"}
+                  emptyMessage="No districts found for this state"
+                />
               </div>
             </div>
 
             {/* Section 2: Farm & Soil Details */}
-            <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+            <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
               <h3 className="text-base font-bold text-[#12351A] flex items-center gap-2">
                 <Sprout size={18} className="text-[#16591B]" />
                 Farm Size &amp; Soil Type
@@ -502,28 +461,19 @@ export default function FarmProfilePage() {
                 </div>
 
                 {/* Soil Type */}
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#12351A]">
-                    Soil Type
-                  </label>
-                  <select
-                    value={soilType}
-                    onChange={(e) => setSoilType(e.target.value)}
-                    className="w-full rounded-xl border border-[#16591B]/15 bg-white px-4 py-3 text-sm text-[#12351A] outline-none transition focus:border-[#16591B] focus:ring-2 focus:ring-[#16591B]/10"
-                  >
-                    <option value="">Select Soil Type</option>
-                    {SOIL_TYPES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <SearchableSelect
+                  id="farm-soil-type"
+                  label="Soil Type"
+                  value={soilType}
+                  onChange={setSoilType}
+                  options={SOIL_TYPES}
+                  placeholder="Select Soil Type"
+                />
               </div>
             </div>
 
             {/* Section 3: Crops Selection */}
-            <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+            <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
               <h3 className="text-base font-bold text-[#12351A] flex items-center gap-2">
                 <Leaf size={18} className="text-[#16591B]" />
                 Primary Crops Grown
@@ -534,7 +484,7 @@ export default function FarmProfilePage() {
 
               {/* Crop Chips */}
               <div className="mt-4 flex flex-wrap gap-2">
-                {COMMON_CROPS.map((crop) => {
+                {AGRICULTURAL_CROPS.slice(0, 14).map((crop) => {
                   const isSelected = selectedCrops.includes(crop);
                   return (
                     <button
@@ -574,7 +524,7 @@ export default function FarmProfilePage() {
             </div>
 
             {/* Section 4: Farm Photo URL (Optional) */}
-            <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+            <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
               <h3 className="text-base font-bold text-[#12351A]">
                 Farm Photo (Optional)
               </h3>

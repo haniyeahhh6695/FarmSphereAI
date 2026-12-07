@@ -351,13 +351,13 @@ export default function NotificationsPage() {
     <DashboardLayout pageTitle="Notifications">
       <div className="mx-auto max-w-4xl space-y-5">
         {/* Banner */}
-        <div className="flex flex-col gap-4 rounded-[2rem] bg-[#16591B] p-6 text-white shadow-xl sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 rounded-2xl bg-[#16591B] p-6 text-white shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1DE527]">
-              <Bell size={14} /> Alerts &amp; Updates
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9BE7A0]">
+              <Bell size={15} /> Alerts &amp; Updates
             </div>
-            <h2 className="mt-1 text-2xl font-bold">Farm Notifications</h2>
-            <p className="mt-1 text-xs text-white/75">
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight">Farm Notifications</h2>
+            <p className="mt-1 text-xs sm:text-sm text-white/80">
               Weather alerts, crop calendar reminders, market updates, and farm activity notices.
             </p>
           </div>
@@ -365,7 +365,7 @@ export default function NotificationsPage() {
             type="button"
             onClick={handleMarkAllRead}
             disabled={markingAll || unreadCount === 0 || loading}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-[#1DE527] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {markingAll ? (
               <Loader2 size={14} className="animate-spin" />
@@ -377,7 +377,7 @@ export default function NotificationsPage() {
         </div>
 
         {/* Main Inbox Card */}
-        <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-4 shadow-lg backdrop-blur-xl sm:p-6">
+        <div className="rounded-2xl border border-[#16591B]/12 bg-white p-4 shadow-sm sm:p-6">
           {/* Header & Filter Tabs */}
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2.5">

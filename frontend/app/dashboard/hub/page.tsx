@@ -31,6 +31,14 @@ import {
   Wheat,
 } from "lucide-react";
 import DashboardLayout from "../../../components/DashboardLayout";
+import SearchableSelect from "../../../components/SearchableSelect";
+import {
+  AGRICULTURAL_CROPS,
+  INDIAN_STATES,
+  SCHEME_FOCUS_OPTIONS,
+  getDistrictsForState,
+  normalizeDistrictName,
+} from "../../../lib/agri-options";
 import { supabase } from "../../../lib/supabase";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -43,7 +51,7 @@ interface TopicFieldOption {
 interface TopicField {
   name: string;
   label: string;
-  type: "text" | "select" | "textarea";
+  type: "text" | "select" | "textarea" | "state" | "district" | "crop" | "focus";
   required: boolean;
   placeholder?: string;
   defaultValue?: string;
@@ -162,9 +170,12 @@ function HubWorkbench() {
       const nextValues: Record<string, string> = {};
       for (const field of topic.fields) {
         if (field.name === "district" && baseDefaults.district) {
-          nextValues[field.name] = baseDefaults.district;
+          nextValues[field.name] = normalizeDistrictName(baseDefaults.district);
         } else if (field.name === "state" && baseDefaults.state) {
-          nextValues[field.name] = baseDefaults.state;
+          const matchedState = INDIAN_STATES.find(
+            (s) => s.toLowerCase() === baseDefaults.state.trim().toLowerCase()
+          );
+          nextValues[field.name] = matchedState || baseDefaults.state;
         } else if (
           (field.name === "crop" || field.name === "commodity") &&
           baseDefaults.primaryCrop
@@ -588,6 +599,97 @@ function HubWorkbench() {
             <form onSubmit={handleGenerateReport} className="mt-5 space-y-4">
               {activeTopic.fields.map((field) => {
                 const value = formValues[field.name] ?? "";
+
+                if (field.type === "state") {
+                  return (
+                    <SearchableSelect
+                      key={field.name}
+                      id={`hub-field-${field.name}`}
+                      label={field.label}
+                      required={field.required}
+                      value={value}
+                      onChange={(val) =>
+                        setFormValues((prev) => ({
+                          ...prev,
+                          [field.name]: val,
+                          ...(prev.district !== undefined ? { district: "" } : {}),
+                        }))
+                      }
+                      options={INDIAN_STATES}
+                      placeholder={field.placeholder || "Select State"}
+                    />
+                  );
+                }
+
+                if (field.type === "district") {
+                  const selectedState = formValues.state || "";
+                  return (
+                    <SearchableSelect
+                      key={field.name}
+                      id={`hub-field-${field.name}`}
+                      label={field.label}
+                      required={field.required}
+                      value={value}
+                      onChange={(val) =>
+                        setFormValues((prev) => ({
+                          ...prev,
+                          [field.name]: normalizeDistrictName(val),
+                        }))
+                      }
+                      options={getDistrictsForState(selectedState)}
+                      disabled={!selectedState}
+                      placeholder={
+                        selectedState
+                          ? field.placeholder || "Select District"
+                          : "Select State first"
+                      }
+                      emptyMessage="No districts found for this state"
+                    />
+                  );
+                }
+
+                if (field.type === "crop") {
+                  return (
+                    <SearchableSelect
+                      key={field.name}
+                      id={`hub-field-${field.name}`}
+                      label={field.label}
+                      required={field.required}
+                      value={value}
+                      onChange={(val) =>
+                        setFormValues((prev) => ({
+                          ...prev,
+                          [field.name]: val,
+                        }))
+                      }
+                      options={AGRICULTURAL_CROPS}
+                      placeholder={field.placeholder || "Select Crop"}
+                    />
+                  );
+                }
+
+                if (field.type === "focus") {
+                  return (
+                    <SearchableSelect
+                      key={field.name}
+                      id={`hub-field-${field.name}`}
+                      label={field.label}
+                      required={field.required}
+                      value={value}
+                      onChange={(val) =>
+                        setFormValues((prev) => ({
+                          ...prev,
+                          [field.name]: val,
+                        }))
+                      }
+                      options={SCHEME_FOCUS_OPTIONS}
+                      allowOther
+                      otherPlaceholder="Enter custom subsidy or scheme need..."
+                      placeholder={field.placeholder || "Select Need / Focus"}
+                    />
+                  );
+                }
+
                 return (
                   <div key={field.name}>
                     <label
@@ -600,25 +702,19 @@ function HubWorkbench() {
                       )}
                     </label>
                     {field.type === "select" ? (
-                      <select
+                      <SearchableSelect
                         id={`hub-field-${field.name}`}
-                        value={value}
                         required={field.required}
-                        onChange={(e) =>
+                        value={value}
+                        onChange={(val) =>
                           setFormValues((prev) => ({
                             ...prev,
-                            [field.name]: e.target.value,
+                            [field.name]: val,
                           }))
                         }
-                        className="w-full rounded-xl border border-[#16591B]/20 bg-white px-3.5 py-2.5 text-sm text-[#12351A] focus:border-[#16591B] focus:outline-none focus:ring-2 focus:ring-[#1DE527]/40"
-                      >
-                        <option value="">Select {field.label}</option>
-                        {(field.options || []).map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={field.options || []}
+                        placeholder={`Select ${field.label}`}
+                      />
                     ) : field.type === "textarea" ? (
                       <textarea
                         id={`hub-field-${field.name}`}

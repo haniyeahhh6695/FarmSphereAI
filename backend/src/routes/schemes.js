@@ -11,14 +11,17 @@ const farmerContextService = require('../services/farmer-context.service');
 router.get('/', async (req, res) => {
   try {
     const state = typeof req.query.state === 'string' ? req.query.state.trim() : null;
+    const district = typeof req.query.district === 'string' ? req.query.district.trim() : null;
     const crop = typeof req.query.crop === 'string' ? req.query.crop.trim() : null;
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : null;
     const language = typeof req.query.language === 'string' ? req.query.language.trim() : 'en';
 
     const result = await schemesService.getAllSchemes(
       language,
       state,
       crop,
-      req.app?.locals?.supabase || null
+      req.app?.locals?.supabase || null,
+      { district, category }
     );
     return res.json(result);
   } catch (err) {

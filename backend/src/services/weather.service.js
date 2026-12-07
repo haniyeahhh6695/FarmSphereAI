@@ -102,12 +102,39 @@ const INDIAN_DISTRICT_COORDINATES = {
 
   // Karnataka
   'bengaluru': { lat: 12.9716, lon: 77.5946, district: 'Bengaluru', state: 'Karnataka' },
+  'bengaluru urban': { lat: 12.9716, lon: 77.5946, district: 'Bengaluru Urban', state: 'Karnataka' },
+  'bengaluru rural': { lat: 13.2846, lon: 77.6078, district: 'Bengaluru Rural', state: 'Karnataka' },
   'bangalore': { lat: 12.9716, lon: 77.5946, district: 'Bengaluru', state: 'Karnataka' },
   'mysuru': { lat: 12.2958, lon: 76.6394, district: 'Mysuru', state: 'Karnataka' },
   'belagavi': { lat: 15.8497, lon: 74.4977, district: 'Belagavi', state: 'Karnataka' },
   'hubballi': { lat: 15.3647, lon: 75.1240, district: 'Hubballi', state: 'Karnataka' },
   'dharwad': { lat: 15.4589, lon: 75.0078, district: 'Dharwad', state: 'Karnataka' },
   'shivamogga': { lat: 13.9299, lon: 75.5681, district: 'Shivamogga', state: 'Karnataka' },
+  'uttara kannada': { lat: 14.8136, lon: 74.1297, district: 'Uttara Kannada', state: 'Karnataka' },
+  'dakshina kannada': { lat: 12.9141, lon: 74.8560, district: 'Dakshina Kannada', state: 'Karnataka' },
+  'udupi': { lat: 13.3409, lon: 74.7421, district: 'Udupi', state: 'Karnataka' },
+  'chikkamagaluru': { lat: 13.3161, lon: 75.7720, district: 'Chikkamagaluru', state: 'Karnataka' },
+  'kodagu': { lat: 12.4244, lon: 75.7382, district: 'Kodagu', state: 'Karnataka' },
+  'hassan': { lat: 13.0033, lon: 76.1004, district: 'Hassan', state: 'Karnataka' },
+  'mandya': { lat: 12.5218, lon: 76.8951, district: 'Mandya', state: 'Karnataka' },
+  'tumakuru': { lat: 13.3379, lon: 77.1173, district: 'Tumakuru', state: 'Karnataka' },
+  'kolar': { lat: 13.1362, lon: 78.1291, district: 'Kolar', state: 'Karnataka' },
+  'chikkaballapura': { lat: 13.4355, lon: 77.7315, district: 'Chikkaballapura', state: 'Karnataka' },
+  'ramanagara': { lat: 12.7150, lon: 77.2813, district: 'Ramanagara', state: 'Karnataka' },
+  'chamarajanagar': { lat: 11.9261, lon: 76.9437, district: 'Chamarajanagar', state: 'Karnataka' },
+  'chitradurga': { lat: 14.2251, lon: 76.3980, district: 'Chitradurga', state: 'Karnataka' },
+  'davanagere': { lat: 14.4644, lon: 75.9218, district: 'Davanagere', state: 'Karnataka' },
+  'haveri': { lat: 14.7951, lon: 75.4044, district: 'Haveri', state: 'Karnataka' },
+  'gadag': { lat: 15.4315, lon: 75.6355, district: 'Gadag', state: 'Karnataka' },
+  'bagalkote': { lat: 16.1691, lon: 75.6615, district: 'Bagalkote', state: 'Karnataka' },
+  'vijayapura': { lat: 16.8302, lon: 75.7100, district: 'Vijayapura', state: 'Karnataka' },
+  'kalaburagi': { lat: 17.3297, lon: 76.8343, district: 'Kalaburagi', state: 'Karnataka' },
+  'bidar': { lat: 17.9104, lon: 77.5199, district: 'Bidar', state: 'Karnataka' },
+  'yadgir': { lat: 16.7702, lon: 77.1376, district: 'Yadgir', state: 'Karnataka' },
+  'raichur': { lat: 16.2120, lon: 77.3439, district: 'Raichur', state: 'Karnataka' },
+  'koppal': { lat: 15.3452, lon: 76.1548, district: 'Koppal', state: 'Karnataka' },
+  'ballari': { lat: 15.1394, lon: 76.9214, district: 'Ballari', state: 'Karnataka' },
+  'vijayanagara': { lat: 15.2689, lon: 76.3909, district: 'Vijayanagara', state: 'Karnataka' },
 
   // Telangana & Andhra Pradesh
   'hyderabad': { lat: 17.3850, lon: 78.4867, district: 'Hyderabad', state: 'Telangana' },
@@ -241,6 +268,39 @@ function findNearestDistrict(lat, lon) {
 }
 
 /**
+ * District spelling aliases -> canonical lowercase dictionary key.
+ */
+const DISTRICT_ALIASES = {
+  'uttarkannada': 'uttara kannada',
+  'uttar kannada': 'uttara kannada',
+  'north kanara': 'uttara kannada',
+  'karwar': 'uttara kannada',
+  'dakshinakannada': 'dakshina kannada',
+  'south kanara': 'dakshina kannada',
+  'mangalore': 'dakshina kannada',
+  'mangaluru': 'dakshina kannada',
+  'chikmagalur': 'chikkamagaluru',
+  'mysore': 'mysuru',
+  'belgaum': 'belagavi',
+  'shimoga': 'shivamogga',
+  'bellary': 'ballari',
+  'gulbarga': 'kalaburagi',
+  'bijapur': 'vijayapura',
+  'tumkur': 'tumakuru',
+  'hubli': 'hubballi',
+  'osmanabad': 'dharashiv',
+};
+
+function normalizeDistrictQuery(district) {
+  const cleaned = String(district || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!cleaned) return '';
+  if (DISTRICT_ALIASES[cleaned]) return DISTRICT_ALIASES[cleaned];
+  const compact = cleaned.replace(/[\s-]+/g, '');
+  if (DISTRICT_ALIASES[compact]) return DISTRICT_ALIASES[compact];
+  return cleaned;
+}
+
+/**
  * Resolve coordinates for a given district / state or explicit lat/lon.
  */
 async function resolveCoordinates({ district, state, lat, lon }) {
@@ -265,7 +325,7 @@ async function resolveCoordinates({ district, state, lat, lon }) {
     }
   }
 
-  const queryDistrict = (district || '').trim().toLowerCase();
+  const queryDistrict = normalizeDistrictQuery(district);
   if (queryDistrict && INDIAN_DISTRICT_COORDINATES[queryDistrict]) {
     const entry = INDIAN_DISTRICT_COORDINATES[queryDistrict];
     return {
@@ -280,7 +340,7 @@ async function resolveCoordinates({ district, state, lat, lon }) {
   // Fallback to Open-Meteo Geocoding API if district provided
   if (queryDistrict) {
     try {
-      const geoUrl = `${OPEN_METEO_GEO_URL}?name=${encodeURIComponent(district)}&count=1&country=India&language=en&format=json`;
+      const geoUrl = `${OPEN_METEO_GEO_URL}?name=${encodeURIComponent(queryDistrict)}&count=1&country=India&language=en&format=json`;
       const res = await fetch(geoUrl);
       if (res.ok) {
         const geoData = await res.json();
@@ -526,6 +586,8 @@ module.exports = {
   getWeather,
   getForecast,
   resolveCoordinates,
+  normalizeDistrictQuery,
+  DISTRICT_ALIASES,
   findNearestDistrict,
   mapWeatherCode,
   generateAdvisory,

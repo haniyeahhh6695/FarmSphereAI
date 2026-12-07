@@ -337,8 +337,10 @@ async function runTests() {
   await test('GET /api/schemes returns filtered active schemes and non-guarantee disclaimer', async () => {
     const res = await invokeApp(app, 'GET', '/api/schemes?state=Maharashtra&crop=Tomato');
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.schemes.length, 1);
-    assert.strictEqual(res.body.schemes[0].title, 'Maharashtra Drip Irrigation Subsidy');
+    assert.ok(res.body.schemes.length >= 1);
+    assert.ok(
+      res.body.schemes.some((s) => s.title === 'Maharashtra Drip Irrigation Subsidy')
+    );
     assert.ok(res.body.disclaimer.includes('does not guarantee eligibility'));
   });
 

@@ -17,6 +17,8 @@ const {
 } = require('../services/hub/report-generator.service');
 const farmerContextService = require('../services/farmer-context.service');
 const { aiService: defaultAiService } = require('../services/ai/ai.service');
+const lgdMaster = require('../services/location/lgd-master.service');
+const coverageMatrix = require('../services/hub/coverage-matrix.service');
 
 let defaultSupabase = null;
 function getSupabaseClient(req) {
@@ -156,6 +158,35 @@ router.get('/reports', async (req, res) => {
     console.error('[HUB REPORTS HISTORY ERROR]', err.message);
     return res.status(500).json({ error: 'Failed to load previous reports.' });
   }
+});
+
+// GET /api/hub/locations — LGD states & union territories master list
+router.get('/locations', (_req, res) => {
+  return res.json({
+    states: lgdMaster.getAllStates(),
+    total: lgdMaster.LGD_STATES_AND_UTS.length,
+  });
+});
+
+// GET /api/hub/locations/districts?state=Karnataka — canonical districts for state
+router.get('/locations/districts', (req, res) => {
+  const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+  if (!state) {
+    return res.status(400).json({ error: 'state query parameter is required.' });
+  }
+  return res.json({
+    state,
+    districts: lgdMaster.getDistrictsByState(state),
+  });
+});
+
+// GET /api/hub/coverage — honest state-wise data coverage matrix
+router.get('/coverage', (req, res) => {
+  const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+  if (state) {
+    return res.json(coverageMatrix.getStateCoverage(state));
+  }
+  return res.json(coverageMatrix.getNationwideCoverageMatrix());
 });
 
 module.exports = router;

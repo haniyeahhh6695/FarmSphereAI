@@ -232,21 +232,21 @@ export default function CropCalendarPage() {
     <DashboardLayout pageTitle="Crop Calendar">
       <div className="mx-auto max-w-5xl space-y-6">
         {/* Header Hero */}
-        <div className="flex items-center justify-between rounded-[2rem] bg-[#16591B] p-6 text-white shadow-xl">
+        <div className="flex flex-col gap-4 rounded-2xl bg-[#16591B] p-6 text-white shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1DE527]">
-              <CalendarIcon size={14} /> Smart Schedule
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9BE7A0]">
+              <CalendarIcon size={15} /> Smart Schedule
             </div>
-            <h2 className="mt-1 text-2xl font-bold">Crop Growth Calendar</h2>
-            <p className="mt-1 text-xs text-white/70">
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight">Crop Growth Calendar</h2>
+            <p className="mt-1 text-xs sm:text-sm text-white/80">
               Track key stage activities, irrigation cycles, and fertilizer dates for your crops.
             </p>
           </div>
           <button
             onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-semibold transition hover:bg-white/20"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/25"
           >
-            <Plus size={14} /> Add Crop Schedule
+            <Plus size={15} /> Add Crop Schedule
           </button>
         </div>
 
@@ -307,7 +307,7 @@ export default function CropCalendarPage() {
         )}
 
         {/* Crop Selector & Progress Bar */}
-        <div className="space-y-4 rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+        <div className="space-y-4 rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <span className="text-xs font-semibold text-[#52715A]">Active Crop Plan</span>
@@ -356,7 +356,7 @@ export default function CropCalendarPage() {
         </div>
 
         {/* Tasks List */}
-        <div className="rounded-[1.5rem] border border-white/70 bg-white/65 p-6 shadow-lg backdrop-blur-xl">
+        <div className="rounded-2xl border border-[#16591B]/12 bg-white p-6 shadow-sm">
           <h3 className="mb-4 text-base font-bold text-[#12351A]">Upcoming Crop Tasks</h3>
 
           {loading ? (
