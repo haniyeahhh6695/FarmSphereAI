@@ -5,7 +5,8 @@ const express = require('express');
 const router = express.Router();
 const { requireRole } = require('../middleware/auth');
 const { createClient } = require('@supabase/supabase-js');
-const { normalizeDistrictQuery } = require('../services/weather.service');
+const { normalizeDistrictQuery, INDIAN_DISTRICT_COORDINATES } = require('../services/weather.service');
+const farmerContextService = require('../services/farmer-context.service');
 
 let defaultSupabase = null;
 function getSupabaseClient(req) {
@@ -34,6 +35,228 @@ function enrichConsultantWithMeta(profile, userMetaMap) {
     crop_expertise: Array.isArray(meta.crop_expertise) ? meta.crop_expertise : [],
   };
 }
+
+const CONCERN_TO_SPECIALIZATIONS = {
+  'crop disease': ['crop protection', 'ipm', 'plant pathology', 'disease'],
+  'pest management': ['crop protection', 'ipm', 'pest', 'entomology'],
+  'soil health': ['soil health', 'nutrient', 'soil science'],
+  'fertilizer and nutrients': ['soil health', 'nutrient', 'fertilizer'],
+  'irrigation': ['irrigation', 'water management', 'micro-irrigation'],
+  'crop cultivation': ['seed', 'crop planning', 'agronomy', 'cultivation'],
+  'horticulture': ['horticulture', 'plantation', 'fruit', 'vegetable'],
+  'agricultural planning': ['seed', 'crop planning', 'agronomy', 'post-harvest'],
+  'organic farming': ['organic'],
+  'harvest & storage': ['post-harvest', 'storage'],
+};
+
+function distanceKmBetweenDistricts(distA, distB) {
+  const keyA = normalizeDistrictQuery(distA);
+  const keyB = normalizeDistrictQuery(distB);
+  const coordA = INDIAN_DISTRICT_COORDINATES[keyA];
+  const coordB = INDIAN_DISTRICT_COORDINATES[keyB];
+  if (!coordA || !coordB) return null;
+
+  const dLat = (coordB.lat - coordA.lat) * (Math.PI / 180);
+  const dLon = (coordB.lon - coordA.lon) * (Math.PI / 180);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(coordA.lat * (Math.PI / 180)) *
+      Math.cos(coordB.lat * (Math.PI / 180)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(6371 * c);
+}
+
+// Protected — automatic consultant recommendations based on farmer profile & concern
+// GET /api/consultant/recommended?concern=&crop=&state=&district=&language=&q=
+router.get('/recommended', async (req, res) => {
+  try {
+    const supabase = getSupabaseClient(req);
+    const userId = req.user?.id;
+
+    // 1. Load farmer profile defaults if authenticated
+    let profile = null;
+    if (userId) {
+      try {
+        profile = await farmerContextService.getFarmerProfile(userId);
+      } catch (_err) {
+        profile = null;
+      }
+    }
+
+    const farmerState =
+      (typeof req.query.state === 'string' && req.query.state.trim()) ||
+      profile?.state ||
+      '';
+    const rawDistrict =
+      (typeof req.query.district === 'string' && req.query.district.trim()) ||
+      profile?.district ||
+      '';
+    const farmerDistrict = normalizeDistrictQuery(rawDistrict);
+    const farmerCrop =
+      (typeof req.query.crop === 'string' && req.query.crop.trim()) ||
+      (Array.isArray(profile?.primaryCrops) && profile.primaryCrops[0]) ||
+      '';
+    const farmerConcern =
+      typeof req.query.concern === 'string' ? req.query.concern.trim() : '';
+    const farmerLang =
+      (typeof req.query.language === 'string' && req.query.language.trim()) ||
+      req.user?.language ||
+      'en';
+    const optionalName =
+      typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+
+    // 2. Fetch ONLY administrator-verified, non-deleted consultants
+    const { data: consultants, error } = await supabase
+      .from('consultant_profiles')
+      .select(
+        'user_id, name, bio, specializations, languages, experience_years, profile_photo_url, verification_status, rating, review_count, verified_at'
+      )
+      .eq('verification_status', 'verified')
+      .is('deleted_at', null);
+
+    if (error) {
+      console.error('[CONSULTANT RECOMMENDED ERROR]', error.message);
+      return res.status(500).json({ error: 'Failed to retrieve recommended consultants.' });
+    }
+
+    const userMetaMap = new Map();
+    if (Array.isArray(consultants) && consultants.length > 0 && supabase.auth?.admin?.listUsers) {
+      try {
+        const { data: usersData } = await supabase.auth.admin.listUsers();
+        for (const u of usersData?.users || []) {
+          if (u.user_metadata) {
+            userMetaMap.set(u.id, u.user_metadata);
+          }
+        }
+      } catch (_metaErr) {
+        // Non-fatal
+      }
+    }
+
+    let candidates = (consultants || []).map((c) => enrichConsultantWithMeta(c, userMetaMap));
+
+    if (optionalName) {
+      candidates = candidates.filter((c) =>
+        (c.name || '').toLowerCase().includes(optionalName)
+      );
+    }
+
+    const concernKey = farmerConcern.toLowerCase();
+    const concernKeywords = CONCERN_TO_SPECIALIZATIONS[concernKey] || (concernKey ? [concernKey] : []);
+    const cleanCropLower = farmerCrop.toLowerCase().split('(')[0].trim();
+
+    const scored = candidates.map((c) => {
+      let score = 0;
+      const reasons = [];
+      let matchScope = 'national';
+
+      // 1. Concern / Specialization match (+40)
+      if (concernKeywords.length > 0 && Array.isArray(c.specializations)) {
+        const matchedSpec = c.specializations.find((s) =>
+          concernKeywords.some((kw) => String(s).toLowerCase().includes(kw))
+        );
+        if (matchedSpec) {
+          score += 40;
+          reasons.push(`Matches your concern (${matchedSpec})`);
+        }
+      }
+
+      // 2. Crop expertise match (+30)
+      if (cleanCropLower) {
+        const hasCrop =
+          (Array.isArray(c.crop_expertise) &&
+            c.crop_expertise.some((cr) => String(cr).toLowerCase().includes(cleanCropLower))) ||
+          (c.bio && c.bio.toLowerCase().includes(cleanCropLower));
+        if (hasCrop) {
+          score += 30;
+          reasons.push(`Experience with ${farmerCrop}`);
+        }
+      }
+
+      // 3. Location matching (exact district > nearby district <=150km > same state)
+      const cDistrictNorm = normalizeDistrictQuery(c.district || '');
+      const cStateLower = (c.state || '').toLowerCase();
+      const fStateLower = farmerState.toLowerCase();
+
+      if (farmerDistrict && cDistrictNorm && cDistrictNorm === farmerDistrict) {
+        score += 25;
+        matchScope = 'exact_district';
+        reasons.push(`Based in your district (${c.district}, ${c.state || ''})`.replace(/, \)/, ')'));
+      } else if (farmerDistrict && cDistrictNorm) {
+        const distKm = distanceKmBetweenDistricts(farmerDistrict, cDistrictNorm);
+        if (distKm !== null && distKm <= 150) {
+          score += 15;
+          matchScope = 'nearby_district';
+          reasons.push(`Nearby district (~${distKm} km away in ${c.district}${c.state ? `, ${c.state}` : ''})`);
+        } else if (fStateLower && cStateLower === fStateLower) {
+          score += 10;
+          matchScope = 'same_state';
+          reasons.push(`Available in your state (${c.state})`);
+        }
+      } else if (fStateLower && cStateLower === fStateLower) {
+        score += 10;
+        matchScope = 'same_state';
+        reasons.push(`Available in your state (${c.state})`);
+      }
+
+      // 4. Language compatibility (+10)
+      if (
+        farmerLang &&
+        Array.isArray(c.languages) &&
+        c.languages.some((l) => String(l).toLowerCase() === farmerLang.toLowerCase())
+      ) {
+        score += 10;
+        reasons.push(`Speaks your preferred language (${farmerLang.toUpperCase()})`);
+      }
+
+      if (reasons.length === 0) {
+        reasons.push('Administrator-verified agricultural expert');
+      }
+
+      return {
+        ...c,
+        recommendationScore: score,
+        matchScope,
+        recommendationReasons: reasons,
+      };
+    });
+
+    scored.sort((a, b) => {
+      if (b.recommendationScore !== a.recommendationScore) {
+        return b.recommendationScore - a.recommendationScore;
+      }
+      return (b.experience_years || 0) - (a.experience_years || 0);
+    });
+
+    return res.json({
+      recommendations: scored,
+      farmerContext: {
+        state: farmerState || null,
+        district: rawDistrict || null,
+        primaryCrop: farmerCrop || null,
+        concern: farmerConcern || null,
+        language: farmerLang || 'en',
+      },
+      officialReferrals: [
+        {
+          name: 'Krishi Vigyan Kendra (KVK) Network',
+          url: 'https://kvk.icar.gov.in',
+          description: 'Official ICAR district agricultural science centers',
+        },
+        {
+          name: 'Kisan Call Centre (Toll-Free)',
+          phone: '1800-180-1551',
+          description: 'Government of India agricultural helpline (6 AM – 10 PM)',
+        },
+      ],
+    });
+  } catch (err) {
+    console.error('[CONSULTANT RECOMMENDED EXCEPTION]', err.message);
+    return res.status(500).json({ error: 'Failed to load consultant recommendations.' });
+  }
+});
 
 // Public (authenticated) — list verified consultants with optional filters
 // GET /api/consultant/list?state=&district=&specialization=&crop=&language=&q=

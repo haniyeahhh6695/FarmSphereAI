@@ -448,6 +448,35 @@ async function runTests() {
     }
   });
 
+  await test('9. resolveCoordinates ignores lat=null/lon=null and resolves Uttara Kannada (14.8136, 74.1297)', async () => {
+    const resolved = await weatherService.resolveCoordinates({
+      lat: null,
+      lon: null,
+      district: 'Uttara Kannada',
+      state: 'Karnataka',
+    });
+    assert.strictEqual(resolved.district, 'Uttara Kannada');
+    assert.strictEqual(resolved.resolvedBy, 'static_dictionary');
+    assert.ok(Math.abs(resolved.lat - 14.8136) < 0.01);
+    assert.ok(Math.abs(resolved.lon - 74.1297) < 0.01);
+  });
+
+  await test('10. GET /api/consultant/recommended ranks verified experts without requiring consultant name', async () => {
+    currentUser = { id: FARMER_ID, role: 'farmer', language: 'en' };
+    const res = await invokeApp(
+      app,
+      'GET',
+      '/api/consultant/recommended?concern=Horticulture&crop=Arecanut&state=Karnataka&district=Uttara%20Kannada'
+    );
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.recommendations.length, 1);
+    assert.strictEqual(res.body.recommendations[0].name, 'Dr. Kavita Hegde');
+    assert.strictEqual(res.body.recommendations[0].matchScope, 'exact_district');
+    assert.ok(res.body.recommendations[0].recommendationReasons.length >= 2);
+    assert.ok(Array.isArray(res.body.officialReferrals));
+    assert.ok(res.body.officialReferrals.some((r) => r.phone === '1800-180-1551'));
+  });
+
   console.log('\n====================================================');
   console.log(`🏁 Test Results: ${passed} Passed, ${failed} Failed`);
   console.log('====================================================');

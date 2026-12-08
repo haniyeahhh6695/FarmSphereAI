@@ -600,7 +600,7 @@ function HubWorkbench() {
               {activeTopic.fields.map((field) => {
                 const value = formValues[field.name] ?? "";
 
-                if (field.type === "state") {
+                if (field.type === "state" || field.name === "state") {
                   return (
                     <SearchableSelect
                       key={field.name}
@@ -621,7 +621,7 @@ function HubWorkbench() {
                   );
                 }
 
-                if (field.type === "district") {
+                if (field.type === "district" || field.name === "district") {
                   const selectedState = formValues.state || "";
                   return (
                     <SearchableSelect
@@ -648,7 +648,11 @@ function HubWorkbench() {
                   );
                 }
 
-                if (field.type === "crop") {
+                if (
+                  field.type === "crop" ||
+                  field.name === "crop" ||
+                  field.name === "commodity"
+                ) {
                   return (
                     <SearchableSelect
                       key={field.name}

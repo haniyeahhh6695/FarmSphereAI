@@ -304,8 +304,17 @@ function normalizeDistrictQuery(district) {
  * Resolve coordinates for a given district / state or explicit lat/lon.
  */
 async function resolveCoordinates({ district, state, lat, lon }) {
-  // If coordinates are explicitly supplied and valid
-  if (lat !== undefined && lon !== undefined && !isNaN(Number(lat)) && !isNaN(Number(lon))) {
+  // If coordinates are explicitly supplied and valid (guard against null/empty-string since Number(null) === 0)
+  if (
+    lat !== undefined &&
+    lon !== undefined &&
+    lat !== null &&
+    lon !== null &&
+    String(lat).trim() !== '' &&
+    String(lon).trim() !== '' &&
+    !isNaN(Number(lat)) &&
+    !isNaN(Number(lon))
+  ) {
     const parsedLat = Number(lat);
     const parsedLon = Number(lon);
     if (parsedLat >= -90 && parsedLat <= 90 && parsedLon >= -180 && parsedLon <= 180) {
