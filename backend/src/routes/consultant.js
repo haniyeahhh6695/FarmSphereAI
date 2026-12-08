@@ -7,6 +7,7 @@ const { requireRole } = require('../middleware/auth');
 const { createClient } = require('@supabase/supabase-js');
 const { normalizeDistrictQuery, INDIAN_DISTRICT_COORDINATES } = require('../services/weather.service');
 const farmerContextService = require('../services/farmer-context.service');
+const { getOfficialExtensionSupport } = require('../services/hub/official-extension.directory');
 
 let defaultSupabase = null;
 function getSupabaseClient(req) {
@@ -106,6 +107,13 @@ router.get('/recommended', async (req, res) => {
       'en';
     const optionalName =
       typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const rawScope =
+      typeof req.query.scope === 'string' ? req.query.scope.trim().toLowerCase() : '';
+    const scope = ['district', 'nearby', 'state', 'all'].includes(rawScope)
+      ? rawScope
+      : farmerState
+      ? 'state'
+      : 'all';
 
     // 2. Fetch ONLY administrator-verified, non-deleted consultants
     const { data: consultants, error } = await supabase
@@ -186,7 +194,7 @@ router.get('/recommended', async (req, res) => {
         reasons.push(`Based in your district (${c.district}, ${c.state || ''})`.replace(/, \)/, ')'));
       } else if (farmerDistrict && cDistrictNorm) {
         const distKm = distanceKmBetweenDistricts(farmerDistrict, cDistrictNorm);
-        if (distKm !== null && distKm <= 150) {
+        if (distKm !== null && distKm <= 220) {
           score += 15;
           matchScope = 'nearby_district';
           reasons.push(`Nearby district (~${distKm} km away in ${c.district}${c.state ? `, ${c.state}` : ''})`);
@@ -230,8 +238,34 @@ router.get('/recommended', async (req, res) => {
       return (b.experience_years || 0) - (a.experience_years || 0);
     });
 
+    // Apply geographic scope filter (narrow or expand)
+    let scoped = scored;
+    if (scope === 'district' && farmerDistrict) {
+      scoped = scored.filter((c) => c.matchScope === 'exact_district');
+    } else if (scope === 'nearby' && farmerDistrict) {
+      scoped = scored.filter(
+        (c) => c.matchScope === 'exact_district' || c.matchScope === 'nearby_district'
+      );
+    } else if (scope === 'state' && farmerState) {
+      const fStateLower = farmerState.toLowerCase();
+      scoped = scored.filter(
+        (c) =>
+          c.matchScope === 'exact_district' ||
+          c.matchScope === 'nearby_district' ||
+          c.matchScope === 'same_state' ||
+          (c.state || '').toLowerCase() === fStateLower
+      );
+    }
+
+    const officialSupport = getOfficialExtensionSupport({
+      state: farmerState,
+      district: rawDistrict,
+    });
+
     return res.json({
-      recommendations: scored,
+      recommendations: scoped,
+      totalVerifiedCount: scored.length,
+      scope,
       farmerContext: {
         state: farmerState || null,
         district: rawDistrict || null,
@@ -239,18 +273,8 @@ router.get('/recommended', async (req, res) => {
         concern: farmerConcern || null,
         language: farmerLang || 'en',
       },
-      officialReferrals: [
-        {
-          name: 'Krishi Vigyan Kendra (KVK) Network',
-          url: 'https://kvk.icar.gov.in',
-          description: 'Official ICAR district agricultural science centers',
-        },
-        {
-          name: 'Kisan Call Centre (Toll-Free)',
-          phone: '1800-180-1551',
-          description: 'Government of India agricultural helpline (6 AM – 10 PM)',
-        },
-      ],
+      officialSupport,
+      officialReferrals: officialSupport.nationalSupport,
     });
   } catch (err) {
     console.error('[CONSULTANT RECOMMENDED EXCEPTION]', err.message);
